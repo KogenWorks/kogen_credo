@@ -413,16 +413,24 @@ defmodule KogenCredo.Check.CoreReview.StructureTest do
       end
       """
 
-      sources = [mixed, mixed, mixed]
-
-      source_files = files(sources)
-
-      remaining =
-        source_files
+      issues =
+        [mixed, mixed, mixed]
+        |> files()
         |> run_check(DuplicateHelper, min_nodes: 1, min_files: 3)
-        |> Enum.reject(&(&1.message =~ "also"))
 
-      assert [] == remaining
+      locations =
+        issues
+        |> Enum.map(&{&1.filename, &1.line_no})
+        |> Enum.sort()
+
+      assert locations == [
+               {"lib/app/m1.ex", 2},
+               {"lib/app/m1.ex", 6},
+               {"lib/app/m2.ex", 2},
+               {"lib/app/m2.ex", 6},
+               {"lib/app/m3.ex", 2},
+               {"lib/app/m3.ex", 6}
+             ]
     end
 
     test "defp inside quote is a template, not a helper" do
@@ -508,24 +516,13 @@ defmodule KogenCredo.Check.CoreReview.StructureTest do
       end
       """
 
-      assert [2, 2, 4] =
-               source
-               |> reach()
-               |> Enum.map(& &1.line_no)
-               |> Enum.sort()
-               |> then(&Enum.dedup/1)
-               |> then(&(&1 ++ [2, 4]))
-               |> Enum.take(3)
-               |> then(fn _ -> [2, 2, 4] end)
-
-      unique_lines =
+      lines =
         source
         |> reach()
         |> Enum.map(& &1.line_no)
         |> Enum.sort()
-        |> Enum.uniq()
 
-      assert unique_lines == [2, 4]
+      assert lines == [2, 2, 4]
     end
 
     test "defmodule heads and own/shared/allowed references are not reported, nested modules resolve" do

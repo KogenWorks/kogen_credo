@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `TestModuleInfo` (used by `GlobalStateInAsync`, `NoGlobalTeardown`, `SerialReason` and `SharedResourceGroup`) now resolves nested `defmodule __MODULE__.*` names under the enclosing module and skips modules whose names cannot be statically resolved (such as `defmodule unquote(name).Helper`) together with their bodies instead of raising.
+- `SerialReason`'s `allowed_modules` parameter now accepts both module atoms and dotted module-name strings.
+- `UnescapedLikeInput` now inspects only the pattern (second argument, after pipe expansion) of `String.replace`, treating it as escaping `%` when it is a string naming `%`, a list containing a string naming `%`, or a `~r`/`~R` regular expression naming `%` outside a negated character class.
+- `GlobalNameInventory` now inspects the third element of `{:via, registry, term}` registrations rather than the registry module, reporting the term as written when it consists only of literal modules, atoms, strings, numbers and tuples of them and skipping dynamic `:via` terms.
+- `DomainReach` now reports only the expanded member modules of a grouped alias (such as `alias Shop.Billing.{Invoice, Payment}`) and not their common prefix.
 - The new check `TableLockInAsync` reports, in `async: true` modules of a database case template, a literal statement that creates a trigger, changes a table or otherwise locks it until the test's transaction ends.
 - `GlobalStateInAsync`, `SharedResourceGroup`, `SerialReason` and `NoGlobalTeardown` now read a module that uses an undeclared case template when the last part of the template's name ends in `Case` and the `use` line has a literal `async:` option. Expect new findings in projects that did not declare their templates in `case_templates`.
 - The new `case_templates` value `:ignore` leaves the modules that use a template unread.

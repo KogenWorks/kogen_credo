@@ -239,7 +239,26 @@ defmodule KogenCredo.Check.Warning.ForbiddenCallTest do
     end
 
     test "Process.sleep(:infinity) with other arity shapes is not special-cased away" do
-      "defmodule ATest do def f, do: Process.send_after(self(), :x, 5) end"
+      for call <- [
+            "Process.sleep(:infinity)",
+            ":infinity |> Process.sleep()",
+            "&Process.sleep/1"
+          ] do
+        assert [_] =
+                 preset("""
+                 defmodule ATest do
+                   use ExUnit.Case, async: true
+                   def f, do: #{call}
+                 end
+                 """)
+      end
+
+      """
+      defmodule ATest do
+        use ExUnit.Case, async: true
+        def f, do: Process.send_after(self(), :x, 5)
+      end
+      """
       |> preset()
       |> refute_issues()
     end

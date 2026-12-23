@@ -104,12 +104,34 @@ defmodule KogenCredo.Check.Warning.UnescapedLikeInputTest do
       |> refute_issues()
     end
 
-    test "inline String.replace escaping" do
-      ~S"""
-      where(q, [u], ilike(u.name, ^"%#{String.replace(term, "%", "\\%")}%"))
-      """
-      |> run()
-      |> refute_issues()
+    test "inline String.replace escaping checks only the pattern" do
+      for pattern_call <- [
+            ~S'String.replace(term, "%", "\\%")',
+            ~S'String.replace(term, ["%", "_"], "")',
+            ~S'String.replace(term, ~r/([%_])/, "\\\\\\1")',
+            ~S'String.replace(term, ~R/([%_])/, "\\\\\\1")',
+            ~S'term |> String.replace(~r/([%_])/, "\\\\\\1")'
+          ] do
+        """
+        escaped = #{pattern_call}
+        where(q, [u], ilike(u.name, ^"%\#{escaped}%"))
+        """
+        |> run()
+        |> refute_issues()
+      end
+
+      for pattern_call <- [
+            ~S'String.replace(term, ~r/[a-z]/, "x")',
+            ~S'String.replace(term, ~r/[^a-z%]/, "")',
+            ~S'String.replace(term, "*", "%")'
+          ] do
+        """
+        escaped = #{pattern_call}
+        where(q, [u], ilike(u.name, ^"%\#{escaped}%"))
+        """
+        |> run()
+        |> assert_issue()
+      end
     end
 
     test "constant patterns and module attributes" do

@@ -55,12 +55,29 @@ defmodule KogenCredo.Check.Warning.GlobalNameInventoryTest do
       def a, do: GenServer.start_link(__MODULE__, [], name: __MODULE__)
       def b, do: Agent.start_link(fn -> 1 end, name: Server)
       def c, do: GenServer.start_link(__MODULE__, [], name: {:global, :thing})
+      def d, do: GenServer.start_link(__MODULE__, [], name: :worker)
     end
     """
     |> run()
     |> assert_issues(fn issues ->
-      assert length(issues) == 3
+      assert length(issues) == 4
       assert Enum.any?(issues, &(&1.message =~ "MyApp.Server"))
+      assert Enum.any?(issues, &(&1.message =~ ":worker"))
+    end)
+  end
+
+  test "reports literal :via terms without the registry module and skips dynamic :via terms" do
+    """
+    defmodule Sample do
+      def a, do: GenServer.start_link(__MODULE__, [], name: {:via, Registry, {Shop.Registry, "worker"}})
+      def b(id), do: GenServer.start_link(__MODULE__, id, name: {:via, Registry, {Shop.Registry, id}})
+      def c, do: GenServer.start_link(__MODULE__, [], name: {:via, Registry, {Shop.Registry, key()}})
+    end
+    """
+    |> run()
+    |> assert_issue(fn issue ->
+      assert issue.message =~ ~s({Shop.Registry, "worker"})
+      refute issue.message =~ "process name Registry"
     end)
   end
 

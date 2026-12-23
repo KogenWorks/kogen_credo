@@ -40,12 +40,31 @@ defmodule KogenCredo.Check.Warning.DomainReachTest do
       assert [_, _] = run(source, "lib/shop/billing/invoice.ex")
     end
 
-    test "multi-alias members are expanded" do
+    test "multi-alias members are expanded without reporting their common prefix" do
       source =
         "defmodule Shop.Billing.Invoice do\n  alias Shop.{Accounts.User, Billing.Line}\nend\n"
 
       assert [issue] = run(source, "lib/shop/billing/invoice.ex")
       assert issue.message =~ "Shop.Accounts.User"
+
+      grouped =
+        "defmodule Shop.Accounts.User do\n  alias Shop.Billing.{Invoice, Payment}\nend\n"
+
+      issues = run(grouped, "lib/shop/accounts/user.ex")
+
+      triggers =
+        issues
+        |> Enum.map(& &1.trigger)
+        |> Enum.sort()
+
+      assert triggers == [
+               "Shop.Billing.Invoice",
+               "Shop.Billing.Payment"
+             ]
+
+      grouped
+      |> run("lib/shop/accounts/user.ex", shared: [Shop.Billing.Invoice, Shop.Billing.Payment])
+      |> refute_issues()
     end
 
     test "test files mapped to a domain are checked" do

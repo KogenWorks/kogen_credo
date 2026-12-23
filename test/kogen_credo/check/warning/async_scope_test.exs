@@ -120,6 +120,30 @@ defmodule KogenCredo.Check.Warning.AsyncScopeTest do
         refute issue.message =~ "app.inner"
       end)
     end
+
+    test "nested __MODULE__ resolves under outer name and unresolvable module names are skipped with their body" do
+      """
+      defmodule OuterTest do
+        use ExUnit.Case, async: false
+
+        defmodule __MODULE__.InnerAsyncTest do
+          use ExUnit.Case, async: true
+          test "a", do: Application.put_env(:app, :inner, 1)
+        end
+
+        defmodule unquote(name).Helper do
+          use ExUnit.Case, async: true
+          test "b", do: Application.put_env(:app, :dynamic, 1)
+        end
+      end
+      """
+      |> then(&run(GlobalStateInAsync, &1))
+      |> assert_issue(fn issue ->
+        assert issue.message =~ "OuterTest.InnerAsyncTest"
+        assert issue.message =~ "app.inner"
+        refute issue.message =~ "app.dynamic"
+      end)
+    end
   end
 
   describe "GlobalStateInAsync: real targets" do

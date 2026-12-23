@@ -174,9 +174,15 @@ defmodule KogenCredo.Check.Warning.SerialReasonTest do
     end
   end
 
-  test "allowed_modules exempts a module" do
-    "defmodule SampleTest do\n  use ExUnit.Case\nend\n"
-    |> run(allowed_modules: ["SampleTest"])
+  test "allowed_modules exempts a module given as a string or module atom" do
+    src = "defmodule Shop.CartTest do\n  use ExUnit.Case, async: false\nend\n"
+
+    src
+    |> run(allowed_modules: ["Shop.CartTest"])
+    |> refute_issues()
+
+    src
+    |> run(allowed_modules: [Shop.CartTest])
     |> refute_issues()
   end
 
@@ -208,5 +214,34 @@ defmodule KogenCredo.Check.Warning.SerialReasonTest do
     """
     |> run()
     |> assert_issue(fn issue -> assert issue.message =~ "OuterTest.InnerTest" end)
+  end
+
+  test "nested __MODULE__ resolves under the enclosing module and unresolvable names are skipped" do
+    """
+    defmodule ShopTest do
+      use ExUnit.Case, async: false
+
+      defmodule __MODULE__.Helper do
+        use ExUnit.Case, async: false
+      end
+
+      defmodule unquote(name).Helper do
+        use ExUnit.Case, async: false
+      end
+    end
+    """
+    |> run()
+    |> assert_issues(fn issues ->
+      reported =
+        issues
+        |> Enum.map(fn issue ->
+          issue.message
+          |> String.split(" ")
+          |> hd()
+        end)
+        |> Enum.sort()
+
+      assert reported == ["ShopTest", "ShopTest.Helper"]
+    end)
   end
 end

@@ -62,6 +62,7 @@ defmodule KogenCredo.TestModuleInfo do
   `"p" |> File.write!(data)` is a write to `"p"`.
   """
 
+  alias KogenCredo.CoreSupport.Ast
   alias KogenCredo.QuerySupport
   alias KogenCredo.SafetySupport
 
@@ -174,17 +175,30 @@ defmodule KogenCredo.TestModuleInfo do
 
   defp modules(ast), do: collect_modules(ast, nil)
 
-  defp collect_modules({:defmodule, meta, [{:__aliases__, _, parts}, [do: body]]}, prefix)
-       when is_list(parts) do
-    name = Enum.map_join(parts, ".", &to_string/1)
-    full = if prefix, do: prefix <> "." <> name, else: name
-    [{full, meta[:line] || 1, body} | collect_modules(body, full)]
+  defp collect_modules({:defmodule, meta, [name_ast, [do: body]]}, prefix) do
+    case resolve_module_name(name_ast, prefix) do
+      nil -> []
+      full -> [{full, meta[:line] || 1, body} | collect_modules(body, full)]
+    end
   end
 
   defp collect_modules({:__block__, _, stmts}, prefix) when is_list(stmts),
     do: Enum.flat_map(stmts, &collect_modules(&1, prefix))
 
   defp collect_modules(_, _), do: []
+
+  defp resolve_module_name({:__aliases__, _, [{:__MODULE__, _, _} | rest]}, prefix)
+       when is_binary(prefix) do
+    if Enum.all?(rest, &is_atom/1), do: Ast.join_name([prefix | rest])
+  end
+
+  defp resolve_module_name({:__aliases__, _, parts}, prefix) when is_list(parts) do
+    if Enum.all?(parts, &is_atom/1) do
+      if prefix, do: Ast.join_name([prefix | parts]), else: Ast.join_name(parts)
+    end
+  end
+
+  defp resolve_module_name(_, _), do: nil
 
   @doc """
   Cuts nested modules and `quote` blocks out of a module `body`: calls in a nested module belong

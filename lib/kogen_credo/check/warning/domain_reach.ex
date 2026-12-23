@@ -14,7 +14,9 @@ defmodule KogenCredo.Check.Warning.DomainReach do
   A file under a domain's `paths` may reference its own `namespace`, any `shared`
   module, the domain's `allow` modules and anything outside every configured
   namespace. A reference (alias, call, struct, multi-alias member) to another
-  configured domain's namespace is reported. With `root_namespace: MyApp` and
+  configured domain's namespace is reported; a grouped alias such as
+  `alias MyApp.Billing.{Invoice, Payment}` reports only its expanded member
+  modules and not their common prefix (`MyApp.Billing`). With `root_namespace: MyApp` and
   `flag_unowned_root: true`, references to *unowned* modules under the root (e.g.
   `MyApp.Repo`) are reported as well.
 
@@ -42,7 +44,9 @@ defmodule KogenCredo.Check.Warning.DomainReach do
       check: """
       A domain should depend on shared contracts, not on the internals of another domain. Configure
       each domain's `namespace` and `paths`; references from one domain's files to another's
-      namespace are reported. Reach other domains through a contract/port or an event.
+      namespace are reported. A grouped alias (`alias MyApp.Billing.{Invoice, Payment}`) reports
+      only its expanded member modules and not their common prefix. Reach other domains through a
+      contract/port or an event.
       """,
       params: [
         domains: "List of `[name:, namespace:, paths:, allow: []]`. Empty disables the check.",
@@ -157,14 +161,24 @@ defmodule KogenCredo.Check.Warning.DomainReach do
   # line is the reference.
   defp references(ast) do
     ast
-    |> Macro.prewalk(&skip_module_head/1)
+    |> Macro.prewalk(&skip_non_references/1)
     |> Scope.walk([], &collect_reference/3)
   end
 
-  defp skip_module_head({:defmodule, meta, [{:__aliases__, nmeta, parts} | rest]}),
-    do: {:defmodule, meta, [{:__aliases__, [{:kogen_skip, true} | nmeta], parts} | rest]}
+  defp skip_non_references({:defmodule, meta, [{:__aliases__, _, _} = head | rest]}),
+    do: {:defmodule, meta, [mark_skip(head) | rest]}
 
-  defp skip_module_head(node), do: node
+  defp skip_non_references({{:., dmeta, [{:__aliases__, _, _} = base, :{}]}, meta, children})
+       when is_list(children) do
+    {{:., dmeta, [mark_skip(base), :{}]}, meta, Enum.map(children, &mark_skip/1)}
+  end
+
+  defp skip_non_references(node), do: node
+
+  defp mark_skip({:__aliases__, meta, parts}),
+    do: {:__aliases__, [{:kogen_skip, true} | meta], parts}
+
+  defp mark_skip(node), do: node
 
   defp collect_reference({{:., _, [{:__aliases__, _, _} = base, :{}]}, meta, children}, env, acc)
        when is_list(children) do
@@ -186,8 +200,11 @@ defmodule KogenCredo.Check.Warning.DomainReach do
     end
   end
 
-  defp collect_reference({:__aliases__, meta, _} = node, env, acc),
-    do: add_reference(node, meta, env, acc)
+  defp collect_reference({:__aliases__, meta, _} = node, env, acc) do
+    if Keyword.get(meta, :kogen_skip, false),
+      do: acc,
+      else: add_reference(node, meta, env, acc)
+  end
 
   defp collect_reference(_, _, acc), do: acc
 

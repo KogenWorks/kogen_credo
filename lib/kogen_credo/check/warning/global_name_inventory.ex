@@ -2,8 +2,10 @@ defmodule KogenCredo.Check.Warning.GlobalNameInventory do
   @moduledoc """
   Informational inventory of global names declared in library code: literal
   PubSub topics, named ETS tables, `:persistent_term` keys and literal process
-  registrations (`name: __MODULE__`, `name: :atom`, `{:global, ..}`/`{:via, ..}`
-  with literals).
+  registrations (`name: __MODULE__`, `name: :atom`, `{:global, ..}` with a
+  literal name, or `{:via, registry, term}` whose third element consists only
+  of literal modules, atoms, strings, numbers and tuples of them; the registry
+  module itself is never reported).
 
   Global names make tests that touch them serial (a shared topic or table is
   visible to every test). The check lists them so each can be made injectable
@@ -45,6 +47,11 @@ defmodule KogenCredo.Check.Warning.GlobalNameInventory do
       :ets.new(:cache, [:named_table])
       GenServer.start_link(__MODULE__, opts, name: __MODULE__)
       ```
+
+      For `{:via, registry, term}` registrations, the registry module is never
+      reported as the process name: the third element `term` is reported as
+      written when it consists only of literal modules, atoms, strings, numbers
+      and tuples of them, and dynamic `:via` terms are skipped.
       """,
       params: [
         kinds: "Kinds of names to report.",
@@ -240,13 +247,14 @@ defmodule KogenCredo.Check.Warning.GlobalNameInventory do
       else: []
   end
 
-  defp registered({tag, name}, attrs, aliases, line, trigger) when tag in [:global] do
+  defp registered({:global, name}, attrs, aliases, line, trigger) do
     registered(name, attrs, aliases, line, trigger)
   end
 
-  defp registered({:{}, _, [tag, name | _]}, attrs, aliases, line, trigger)
-       when tag in [:global, :via] do
-    registered(name, attrs, aliases, line, trigger)
+  defp registered({:{}, _, [:via, _, term]}, _, _, line, trigger) do
+    if literal_via_term?(term),
+      do: [{:process_name, Macro.to_string(term), line, trigger}],
+      else: []
   end
 
   defp registered(value, attrs, _, line, trigger) do
@@ -255,4 +263,24 @@ defmodule KogenCredo.Check.Warning.GlobalNameInventory do
       :error -> []
     end
   end
+
+  defp literal_via_term?({:__MODULE__, _, ctx}) when is_atom(ctx), do: true
+
+  defp literal_via_term?({:__aliases__, _, [{:__MODULE__, _, ctx} | rest]}) when is_atom(ctx),
+    do: Enum.all?(rest, &is_atom/1)
+
+  defp literal_via_term?({:__aliases__, _, parts}) when is_list(parts),
+    do: Enum.all?(parts, &is_atom/1)
+
+  defp literal_via_term?({:-, _, [n]}) when is_number(n), do: true
+
+  defp literal_via_term?(value) when is_atom(value) or is_binary(value) or is_number(value),
+    do: true
+
+  defp literal_via_term?({a, b}), do: literal_via_term?(a) and literal_via_term?(b)
+
+  defp literal_via_term?({:{}, _, elems}) when is_list(elems),
+    do: Enum.all?(elems, &literal_via_term?/1)
+
+  defp literal_via_term?(_), do: false
 end

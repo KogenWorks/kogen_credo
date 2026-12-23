@@ -21,8 +21,9 @@ defmodule KogenCredo.Check.Warning.SerialReason do
     * `case_templates` - case templates to resolve, as a map of module name to
       `:inherit` (forwards `async:`), `:async` or `:serial` (forces that mode), or
       `:ignore` (not read). See `KogenCredo.TestModuleInfo`.
-    * `allowed_modules` - module names exempt from the check (for a protected
-      list kept in configuration).
+    * `allowed_modules` - module atoms (such as `MyApp.CartTest`) or dotted
+      module-name strings (such as `"MyApp.CartTest"`) exempt from the check
+      (for a protected list kept in configuration).
     * `included_files` - path globs the check applies to. Default `["test/**/*_test.exs"]`.
 
   ## Limits
@@ -80,7 +81,7 @@ defmodule KogenCredo.Check.Warning.SerialReason do
         `async:` option (`true` or `false`); otherwise it is not read. `:ignore`
         leaves the modules that use a template unread.
         """,
-        allowed_modules: "Module names exempt from the check.",
+        allowed_modules: "Module atoms or dotted module-name strings exempt from the check.",
         included_files: "Path globs of files to check."
       ]
     ]
@@ -97,7 +98,7 @@ defmodule KogenCredo.Check.Warning.SerialReason do
     allowed =
       params
       |> Params.get(:allowed_modules, __MODULE__)
-      |> Enum.map(&to_string/1)
+      |> Enum.map(&normalize_module/1)
 
     templates = Params.get(params, :case_templates, __MODULE__)
     included = Params.get(params, :included_files, __MODULE__)
@@ -148,6 +149,12 @@ defmodule KogenCredo.Check.Warning.SerialReason do
         line_no: info.line
       )
     end
+  end
+
+  defp normalize_module(name) do
+    name
+    |> to_string()
+    |> String.trim_leading("Elixir.")
   end
 
   defp vocab_hint([]), do: ""

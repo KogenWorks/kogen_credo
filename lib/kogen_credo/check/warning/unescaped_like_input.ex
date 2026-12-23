@@ -19,7 +19,10 @@ defmodule KogenCredo.Check.Warning.UnescapedLikeInput do
 
   A dynamic part counts as escaped when it contains a call to one of
   `escape_functions` (matched by function name, local or remote) or a
-  `String.replace/3` that mentions `%`.
+  `String.replace` whose pattern (its second argument, after pipe expansion)
+  is a string naming `%`, a list containing a string naming `%`, or a `~r` /
+  `~R` regular expression naming `%` outside a negated character class (such
+  as `[^a-z%]`).
 
   ## Limitations
 
@@ -61,8 +64,12 @@ defmodule KogenCredo.Check.Warning.UnescapedLikeInput do
       where(q, [u], ilike(u.name, ^"%\#{escape_like(term)}%"))
       ```
 
-      where `escape_like/1` escapes `\\`, `%` and `_`. Heuristic: only patterns
-      with an author-written wildcard plus dynamic input are reported.
+      where `escape_like/1` escapes `\\`, `%` and `_`. A `String.replace` call
+      also counts as escaping when its pattern (second argument, after pipe
+      expansion) is a string naming `%`, a list containing a string naming `%`,
+      or a `~r`/`~R` regex naming `%` outside a negated character class
+      (`[^...]`). Heuristic: only patterns with an author-written wildcard plus
+      dynamic input are reported.
       """,
       params: [
         like_functions: "Query functions that take a LIKE pattern as 2nd argument.",
@@ -257,8 +264,50 @@ defmodule KogenCredo.Check.Warning.UnescapedLikeInput do
     found
   end
 
-  defp percent_replace?({{:., _, [{:__aliases__, _, [:String]}, :replace]}, _, args}),
-    do: Enum.any?(args, &(is_binary(&1) and String.contains?(&1, "%")))
+  defp percent_replace?(
+         {{:., _, [{:__aliases__, _, [:String]}, :replace]}, _, [_, pattern, _ | _]}
+       ),
+       do: percent_pattern?(pattern)
 
   defp percent_replace?(_), do: false
+
+  defp percent_pattern?(pattern) when is_binary(pattern), do: String.contains?(pattern, "%")
+
+  defp percent_pattern?(patterns) when is_list(patterns),
+    do: Enum.any?(patterns, &(is_binary(&1) and String.contains?(&1, "%")))
+
+  defp percent_pattern?({sigil, _, [{:<<>>, _, [source]}, _]})
+       when sigil in [:sigil_r, :sigil_R] and is_binary(source),
+       do: regex_names_percent?(source, :normal)
+
+  defp percent_pattern?(_), do: false
+
+  defp regex_names_percent?(<<>>, _), do: false
+
+  defp regex_names_percent?(<<"\\", "%", _::binary>>, state) when state != :in_negated_class,
+    do: true
+
+  defp regex_names_percent?(<<"\\", _, rest::binary>>, state),
+    do: regex_names_percent?(rest, state)
+
+  defp regex_names_percent?(<<"%", _::binary>>, state) when state != :in_negated_class,
+    do: true
+
+  defp regex_names_percent?(<<"[^]", rest::binary>>, :normal),
+    do: regex_names_percent?(rest, :in_negated_class)
+
+  defp regex_names_percent?(<<"[^", rest::binary>>, :normal),
+    do: regex_names_percent?(rest, :in_negated_class)
+
+  defp regex_names_percent?(<<"[]", rest::binary>>, :normal),
+    do: regex_names_percent?(rest, :in_class)
+
+  defp regex_names_percent?(<<"[", rest::binary>>, :normal),
+    do: regex_names_percent?(rest, :in_class)
+
+  defp regex_names_percent?(<<"]", rest::binary>>, state) when state != :normal,
+    do: regex_names_percent?(rest, :normal)
+
+  defp regex_names_percent?(<<_, rest::binary>>, state),
+    do: regex_names_percent?(rest, state)
 end

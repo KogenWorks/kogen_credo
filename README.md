@@ -93,8 +93,9 @@ their colon, `:ets`) and compared as strings, so code whose modules are not comp
 or do not exist is analysed like any other, and no atom is created for a module the analysis only
 reads. Module parameters keep the form they always had: atoms for `broad_exceptions`,
 `codec_modules`, `ForbiddenCall` calls, `stub_exceptions`, `shared` and domain namespaces
-(a string is still rejected, so a typo cannot look like "nothing configured"); full-name strings
-for `repo_modules`. Repo names, function names and fields (including the diff CLI's
+(a string is still rejected, so a typo cannot look like "nothing configured"); module atoms or
+dotted module-name strings for `SerialReason`'s `allowed_modules`; full-name strings for
+`repo_modules`. Repo names, function names and fields (including the diff CLI's
 `--sensitive-field`, `--cast-sensitive-field` and `--repo-name`) are compared by name and are
 never turned into atoms. Only `mix kogen.unused_public` handles real module atoms, because it
 reads installed BEAM debug information. `KogenCredo.Integrity.parse_config/1` returns modules
