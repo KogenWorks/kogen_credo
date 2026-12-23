@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `RuntimeEnvDevDefault` now also reports, in `config/runtime.exs`, a developer-machine path after `System.get_env/1 ||`, and example hosts such as `example.com` as a `System.get_env` default (second argument or `||`) in production blocks.
+
 ## 0.1.0 (2026-10-28)
 
 - Initial release with 35 configurable Credo checks for generated-code mistakes, error handling, test quality, shared state, structural limits and query regressions. See `docs/checks.md` for behavior and parameters.
