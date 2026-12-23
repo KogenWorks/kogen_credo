@@ -1,0 +1,23 @@
+version: 1
+commands:
+  setup:
+    - 'mix deps.get'
+  fix:
+    - 'mix format'
+  checks:
+    - name: format
+      run: 'mix format --check-formatted'
+    - name: compile
+      run: 'mix compile --warnings-as-errors'
+    - name: test
+      run: 'mix test'
+    - name: credo
+      run: 'mix credo --strict'
+    - name: docs
+      run: 'mix docs --warnings-as-errors'
+  acceptance:
+    run: 'NODE_PATH="$KOGEN_CUCUMBER" "$KOGEN_NODE" "$KOGEN_CUCUMBER/@cucumber/cucumber/bin/cucumber.js" --strict --require ''features/steps/*.js'' --format "message:$KOGEN_ACCEPTANCE_REPORT" "$KOGEN_ACCEPTANCE_FEATURES"'
+    steps_dir: 'features/steps'
+protect:
+  - '.formatter.exs'
+  - '.credo.exs'
