@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The new check `SelfWrittenExpectation` reports, in any function of `_test.exs` files, `assert` and `refute` expressions whose values are all self-written with at least one coming through `Jason.decode!` or `JSON.decode!`.
 - The new check `TestReadsSource` reports, in `_test.exs` files, calls of `File.read`, `File.read!` and `File.stream!` of known paths under `source_paths` (default `["lib", "docs", "priv/repo/migrations"]`) or `.md` files outside `priv` and `test`, except whole-text comparisons against non-test-text expressions.
 - The new check `UndeclaredTestInput` reports, in `_test.exs` files, a read of a known repository file under `input_paths` that the module does not declare with `@external_resource`, so `mix test --stale` would not rerun the test when only that file changes.
 - The new check `SingletonTestGroup` reports an ExUnit `group:` that only one test module names, and a `group:` value that is no literal atom.

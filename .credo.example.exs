@@ -47,6 +47,7 @@
           {KogenCredo.Check.Warning.RepoAllThenTrim, []},
           {KogenCredo.Check.Warning.RepoInLoop, []},
           {KogenCredo.Check.Warning.RuntimeEnvDevDefault, []},
+          {KogenCredo.Check.Warning.SelfWrittenExpectation, []},
           {KogenCredo.Check.Warning.SerialReason, []},
           {KogenCredo.Check.Warning.SharedResourceGroup, []},
           {KogenCredo.Check.Warning.SingletonTestGroup, []},

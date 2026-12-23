@@ -54,6 +54,7 @@ The editable source is `.credo.example.exs` at the package root. This page is ge
           {KogenCredo.Check.Warning.RepoAllThenTrim, []},
           {KogenCredo.Check.Warning.RepoInLoop, []},
           {KogenCredo.Check.Warning.RuntimeEnvDevDefault, []},
+          {KogenCredo.Check.Warning.SelfWrittenExpectation, []},
           {KogenCredo.Check.Warning.SerialReason, []},
           {KogenCredo.Check.Warning.SharedResourceGroup, []},
           {KogenCredo.Check.Warning.SingletonTestGroup, []},
