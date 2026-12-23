@@ -64,7 +64,7 @@ defmodule KogenCredo.Check.CoreReview.ErrorHandlingTest do
         def narrow do
           risky()
         rescue
-          e in Exception -> {:error, e}
+          e in Exception -> {:error, :failed}
         end
       end
 
@@ -72,7 +72,7 @@ defmodule KogenCredo.Check.CoreReview.ErrorHandlingTest do
         def broad do
           risky()
         rescue
-          e in Exception -> {:error, e}
+          e in Exception -> {:error, :failed}
         end
       end
       """
@@ -88,7 +88,7 @@ defmodule KogenCredo.Check.CoreReview.ErrorHandlingTest do
                  def f do
                    x()
                  rescue
-                   e in [File.Error, RuntimeError] -> {:error, e}
+                   e in [File.Error, RuntimeError] -> {:error, :failed}
                  end
                end
                """)
@@ -121,7 +121,7 @@ defmodule KogenCredo.Check.CoreReview.ErrorHandlingTest do
               e in ArgumentError -> {:error, e}
               _ -> :a
             catch
-              k, r -> {k, r}
+              k, r -> {k, :failed}
             end
           end
         end

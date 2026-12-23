@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `BroadRescue` now reports a broad `rescue` or `catch` clause only when it loses the error: the clause does not raise again, does not use the bound exception or reason variable and does not name `__STACKTRACE__`. The new parameter `report_kept_errors: true` (default `false`) also reports the clauses that keep the error.
 - `RuntimeEnvDevDefault` now also reports, in `config/runtime.exs`, a developer-machine path after `System.get_env/1 ||`, and example hosts such as `example.com` as a `System.get_env` default (second argument or `||`) in production blocks.
 
 ## 0.1.0 (2026-10-28)

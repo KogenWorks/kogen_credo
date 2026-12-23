@@ -200,7 +200,7 @@ defmodule KogenCredo.ModuleNamesTest do
         def f do
           risky()
         rescue
-          e in NL.Error -> {:error, e}
+          e in NL.Error -> {:error, :failed}
         end
       end
       """
