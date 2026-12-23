@@ -3,7 +3,7 @@
 Credo checks for recurring generated-code mistakes and verification integrity:
 error handling, test quality, global state, structural limits and query regressions.
 
-Version **0.1.0**. Source: [KogenAI/kogen_credo](https://github.com/KogenAI/kogen_credo).
+Version **0.1.0**. Source: [KogenWorks/kogen_credo](https://github.com/KogenWorks/kogen_credo).
 
 ## Start here
 

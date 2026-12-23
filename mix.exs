@@ -1,7 +1,7 @@
 defmodule KogenCredo.MixProject do
   use Mix.Project
 
-  @repo "https://github.com/KogenAI/kogen_credo"
+  @repo "https://github.com/KogenWorks/kogen_credo"
   @version "0.1.0"
 
   @spec project() :: keyword()
