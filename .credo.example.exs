@@ -57,6 +57,7 @@
           {KogenCredo.Check.Warning.TestFsHygiene, []},
           {KogenCredo.Check.Warning.TestHasNoAssertions, []},
           {KogenCredo.Check.Warning.TestModuleShape, []},
+          {KogenCredo.Check.Warning.TestReadsSource, []},
           {KogenCredo.Check.Warning.UnboundedWait, []},
           {KogenCredo.Check.Warning.UndeclaredTestInput, []},
           {KogenCredo.Check.Warning.UnescapedLikeInput, []},

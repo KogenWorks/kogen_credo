@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The new check `TestReadsSource` reports, in `_test.exs` files, calls of `File.read`, `File.read!` and `File.stream!` of known paths under `source_paths` (default `["lib", "docs", "priv/repo/migrations"]`) or `.md` files outside `priv` and `test`, except whole-text comparisons against non-test-text expressions.
 - The new check `UndeclaredTestInput` reports, in `_test.exs` files, a read of a known repository file under `input_paths` that the module does not declare with `@external_resource`, so `mix test --stale` would not rerun the test when only that file changes.
 - The new check `SingletonTestGroup` reports an ExUnit `group:` that only one test module names, and a `group:` value that is no literal atom.
 - `RepoAllThenTrim` no longer reports `Enum.take`, `Enum.at` or `Enum.slice` on the rows of a query passed to `Repo.all` that visibly carries a `limit` in its `from` or in an `Ecto.Query` step chain without an enclosing `exclude(:limit)`. Other functions in `trimmer_functions` (such as `filter` and `uniq_by`) are still reported, and a variable counts as limited only when every binding of it to `Repo.all` rows in the function is limited.
