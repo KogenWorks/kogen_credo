@@ -152,6 +152,45 @@ defmodule KogenCredo.Check.Warning.LimitWithoutStableOrderTest do
       |> refute_issues()
     end
 
+    test "unique_groups accepts composite keys covered by source order_by and where" do
+      for params <- [
+            [unique_groups: [[:post_id, :version]]],
+            [unique_groups: [["post_id", "version"]]]
+          ],
+          body <- [
+            ~s|from(h in "post_history", where: h.post_id == ^id, order_by: h.version, limit: ^n)|,
+            ~s|from(h in "post_history", where: ^id == h.post_id, order_by: h.version, limit: ^n)|,
+            ~s|from(h in "post_history", order_by: [h.post_id, h.version], limit: ^n)|,
+            ~s|from(h in "post_history", where: h.post_id == ^id, where: h.active == true, order_by: h.version, limit: ^n)|,
+            ~s|from(h in "post_history", where: [post_id: ^id], order_by: h.version, limit: ^n)|,
+            ~s|from(h in "post_history", where: h.post_id == -1, order_by: h.version, limit: ^n)|,
+            ~s|from(h in "post_history", where: [post_id: -1], order_by: h.version, limit: ^n)|,
+            ~s|"post_history" \|> where([h], h.post_id == ^id) \|> order_by([h], h.version) \|> limit(^n)|
+          ] do
+        body
+        |> run(params)
+        |> refute_issues()
+      end
+    end
+
+    test "unique_groups rejects incomplete, disjunctive, negated, or_where, column and joined conditions" do
+      params = [unique_groups: [[:post_id, :version]]]
+
+      for body <- [
+            ~s|from(h in "post_history", order_by: h.version, limit: ^n)|,
+            ~s|from(h in "post_history", where: h.post_id == ^id or h.other == ^x, order_by: h.version, limit: ^n)|,
+            ~s|from(h in "post_history", where: not (h.post_id == ^id), order_by: h.version, limit: ^n)|,
+            ~s|from(h in "post_history", where: h.post_id == ^id, or_where: h.other == ^x, order_by: h.version, limit: ^n)|,
+            ~s|from(h in "post_history", where: h.post_id == h.parent_id, order_by: h.version, limit: ^n)|,
+            ~s|from(h in "post_history", join: p in Post, on: p.id == h.post_id, where: p.post_id == ^id, order_by: h.version, limit: ^n)|,
+            ~s|from(h in "post_history", where: h.post_id == ^id and h.version == ^v, order_by: h.title, limit: ^n)|
+          ] do
+        body
+        |> run(params)
+        |> assert_issue()
+      end
+    end
+
     test "ignore_limit_one can be disabled" do
       "from(p in Post, limit: 1)"
       |> run(ignore_limit_one: false)

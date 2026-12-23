@@ -16,9 +16,17 @@ defmodule KogenCredo.Check.Warning.RepoAllThenTrim do
       function: `rows = Repo.all(q); Enum.at(rows, 0)`
 
   Trimming functions default to `Enum.take/uniq_by/slice/filter/at` and are
-  configurable with `trimmer_functions`. The receiver must be an actual repo:
-  aliases are resolved, and the module's last segment must be in `repo_names`
-  (default `Repo`) or its full name in `repo_modules`.
+  configurable with `trimmer_functions`. `Enum.take`, `Enum.at` and
+  `Enum.slice` are skipped when the query passed to `Repo.all` visibly has a
+  `limit` in its `from` or in a `limit` step separated from `Repo.all` only
+  by other `Ecto.Query` steps (and not removed by `exclude(:limit)`). A
+  `limit` inside a subquery, join or preload does not count. A variable holds
+  limited rows only when every binding of it to `Repo.all` rows in the
+  function is limited. Other functions in `trimmer_functions` (such as
+  `filter` and `uniq_by`) are still reported even on limited queries. The
+  receiver must be an actual repo: aliases are resolved, and the module's last
+  segment must be in `repo_names` (default `Repo`) or its full name in
+  `repo_modules`.
 
   ## Limitations
 
@@ -47,6 +55,12 @@ defmodule KogenCredo.Check.Warning.RepoAllThenTrim do
       matching row, then discards most of them in memory. Every call pays for
       the whole table slice.
 
+      `take`, `at` and `slice` are skipped when the query passed to `Repo.all`
+      visibly carries a `limit` in its `from` or in an `Ecto.Query` step chain
+      without an enclosing `exclude(:limit)`. Other functions in
+      `trimmer_functions` (such as `filter` and `uniq_by`) are still
+      reported.
+
       **Bad:**
       ```elixir
       Query |> where([q], q.user_id == ^id) |> Repo.all() |> Enum.take(10)
@@ -71,6 +85,45 @@ defmodule KogenCredo.Check.Warning.RepoAllThenTrim do
 
   alias KogenCredo.QuerySupport
   alias KogenCredo.SafetySupport
+
+  @slice_trimmers [:take, :at, :slice]
+
+  @query_ops [
+    :where,
+    :or_where,
+    :order_by,
+    :select,
+    :select_merge,
+    :join,
+    :left_join,
+    :right_join,
+    :inner_join,
+    :full_join,
+    :cross_join,
+    :cross_lateral_join,
+    :left_lateral_join,
+    :inner_lateral_join,
+    :preload,
+    :group_by,
+    :having,
+    :or_having,
+    :distinct,
+    :offset,
+    :lock,
+    :windows,
+    :exclude,
+    :with_cte,
+    :recursive_ctes,
+    :hints,
+    :combinations,
+    :union,
+    :union_all,
+    :intersect,
+    :intersect_all,
+    :except,
+    :except_all,
+    :reverse_order
+  ]
 
   @doc false
   @spec run(SourceFile.t(), keyword()) :: [Credo.Issue.t()]
@@ -116,7 +169,7 @@ defmodule KogenCredo.Check.Warning.RepoAllThenTrim do
     top_hits =
       ast
       |> strip_defs()
-      |> node_hits(Map.put(ctx, :vars, MapSet.new()))
+      |> node_hits(Map.put(ctx, :vars, %{}))
 
     def_hits ++ top_hits
   end
@@ -135,26 +188,40 @@ defmodule KogenCredo.Check.Warning.RepoAllThenTrim do
 
   defp trim_hit({{:., _, [{:__aliases__, _, _}, fun]}, meta, [first | _]} = node, acc, ctx)
        when is_atom(fun) do
-    with {segments, ^fun, _} <- SafetySupport.remote_call(node, ctx.aliases),
-         true <- SafetySupport.module?(segments, Enum),
-         true <- QuerySupport.listed?(fun, ctx.trimmers),
-         true <- derived?(first, ctx) do
-      {node, [{meta[:line] || 1, fun} | acc]}
-    else
-      _ -> {node, acc}
-    end
+    if enum_trimmer?(node, fun, ctx) and reported_origin?(first, fun, ctx),
+      do: {node, [{meta[:line] || 1, fun} | acc]},
+      else: {node, acc}
   end
 
   defp trim_hit(node, acc, _), do: {node, acc}
 
-  # Variables assigned (in this def) from an expression derived from Repo.all.
+  defp enum_trimmer?(node, fun, ctx) do
+    case SafetySupport.remote_call(node, ctx.aliases) do
+      {segments, ^fun, _} ->
+        SafetySupport.module?(segments, Enum) and QuerySupport.listed?(fun, ctx.trimmers)
+
+      _ ->
+        false
+    end
+  end
+
+  defp reported_origin?(first, fun, ctx) do
+    case repo_origin(first, ctx) do
+      :unbounded -> true
+      :limited -> fun not in @slice_trimmers
+      nil -> false
+    end
+  end
+
   defp repo_vars(def_node, ctx) do
     {_, vars} =
-      Macro.prewalk(def_node, MapSet.new(), fn
+      Macro.prewalk(def_node, %{}, fn
         {:=, _, [{name, _, var_ctx}, rhs]} = node, vars when is_atom(name) and is_atom(var_ctx) ->
-          if derived?(rhs, Map.put(ctx, :vars, vars)),
-            do: {node, MapSet.put(vars, name)},
-            else: {node, vars}
+          case repo_origin(rhs, Map.put(ctx, :vars, vars)) do
+            :unbounded -> {node, Map.put(vars, name, :unbounded)}
+            :limited -> {node, Map.put_new(vars, name, :limited)}
+            nil -> {node, vars}
+          end
 
         node, vars ->
           {node, vars}
@@ -163,28 +230,68 @@ defmodule KogenCredo.Check.Warning.RepoAllThenTrim do
     vars
   end
 
-  # True when the expression is (a chain of Enum calls over) a Repo.all result.
-  defp derived?({name, _, var_ctx}, ctx) when is_atom(name) and is_atom(var_ctx),
-    do: MapSet.member?(ctx[:vars] || MapSet.new(), name)
+  defp repo_origin({name, _, var_ctx}, ctx) when is_atom(name) and is_atom(var_ctx),
+    do: Map.get(ctx[:vars] || %{}, name)
 
-  defp derived?({{:., _, _}, _, [first | _]} = node, ctx) do
+  defp repo_origin({{:., _, _}, _, [first | _]} = node, ctx) do
     case SafetySupport.repo_call(node, ctx.aliases, ctx.repo_opts) do
       {:all, _} ->
-        true
+        if limited_query?(first, ctx.aliases), do: :limited, else: :unbounded
 
       {_, _} ->
-        false
+        nil
 
       nil ->
-        case SafetySupport.remote_call(node, ctx.aliases) do
-          {segments, _, _} ->
-            SafetySupport.module?(segments, Enum) and derived?(first, ctx)
-
-          nil ->
-            false
-        end
+        enum_origin(node, first, ctx)
     end
   end
 
-  defp derived?(_, _), do: false
+  defp repo_origin(_, _), do: nil
+
+  defp enum_origin(node, first, ctx) do
+    case SafetySupport.remote_call(node, ctx.aliases) do
+      {segments, _, _} ->
+        if SafetySupport.module?(segments, Enum), do: repo_origin(first, ctx), else: nil
+
+      nil ->
+        nil
+    end
+  end
+
+  defp limited_query?({:exclude, _, [_, :limit]}, _), do: false
+
+  defp limited_query?({:limit, _, [_ | _]}, _), do: true
+
+  defp limited_query?({:from, _, args}, _) when is_list(args), do: from_limit?(args)
+
+  defp limited_query?({op, _, [inner | _]}, aliases) when op in @query_ops and is_atom(op),
+    do: limited_query?(inner, aliases)
+
+  defp limited_query?({{:., _, _}, _, [inner | _]} = node, aliases) do
+    case SafetySupport.remote_call(node, aliases) do
+      {[:Ecto, :Query], :from, args} ->
+        from_limit?(args)
+
+      {[:Ecto, :Query], :exclude, [_, :limit]} ->
+        false
+
+      {[:Ecto, :Query], :limit, [_ | _]} ->
+        true
+
+      {[:Ecto, :Query], op, _} when op in @query_ops ->
+        limited_query?(inner, aliases)
+
+      _ ->
+        false
+    end
+  end
+
+  defp limited_query?(_, _), do: false
+
+  defp from_limit?(args) do
+    case List.last(args) do
+      list when is_list(list) -> Keyword.keyword?(list) and Keyword.has_key?(list, :limit)
+      _ -> false
+    end
+  end
 end

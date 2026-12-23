@@ -154,6 +154,68 @@ defmodule KogenCredo.Check.Warning.RepoAllThenTrimTest do
       |> run()
       |> refute_issues()
     end
+
+    test "take, at and slice on visibly limited queries are skipped" do
+      for body <- [
+            "rows = Repo.all(from(p in Post, order_by: p.id, limit: ^(n + 1)))\nEnum.take(rows, n)",
+            "Post |> limit(^(n + 1)) |> Repo.all() |> Enum.map(& &1.id) |> Enum.take(n)",
+            "rows = Repo.all(from(p in Post, order_by: p.id, limit: ^(n + 1)))\nEnum.at(rows, 0)",
+            "rows = Repo.all(from(p in Post, order_by: p.id, limit: ^(n + 1)))\nEnum.slice(rows, 0, n)",
+            "Enum.take(Repo.all(from(p in Post, order_by: p.id, limit: ^(n + 1))), n)",
+            "q |> limit(^(n + 1)) |> Repo.all() |> Enum.take(n)",
+            "q |> Ecto.Query.limit(^(n + 1)) |> where([p], p.ok) |> Repo.all() |> Enum.take(n)",
+            "Ecto.Query.from(p in Post, order_by: p.id, limit: ^(n + 1)) |> Repo.all() |> Enum.take(n)",
+            ~s{Post |> limit(^(n + 1)) |> cross_lateral_join(:inner, [p], s in fragment("select 1"), on: true) |> Repo.all() |> Enum.take(n)},
+            "Post |> limit(^(n + 1)) |> recursive_ctes(true) |> Repo.all() |> Enum.take(n)"
+          ] do
+        body
+        |> run()
+        |> refute_issues()
+      end
+    end
+
+    test "filter and uniq_by are still reported on visibly limited queries" do
+      """
+      rows = Repo.all(from(p in Post, order_by: p.id, limit: ^(n + 1)))
+      a = Enum.filter(rows, & &1.ok)
+      b = Enum.uniq_by(rows, & &1.id)
+      {a, b}
+      """
+      |> run()
+      |> assert_issues(2)
+    end
+
+    test "mixed variable bindings are reported regardless of order" do
+      """
+      rows = Repo.all(from(p in Post, order_by: p.id, limit: ^(n + 1)))
+      rows = Repo.all(from(p in Post, order_by: p.id))
+      Enum.take(rows, n)
+      """
+      |> run()
+      |> assert_issue()
+
+      """
+      rows = Repo.all(from(p in Post, order_by: p.id))
+      page = Enum.take(rows, n)
+      rows = Repo.all(from(p in Post, order_by: p.id, limit: ^(n + 1)))
+      {page, rows}
+      """
+      |> run()
+      |> assert_issue()
+    end
+
+    test "limits in subqueries, joins, preloads, exclude(:limit) and query variables do not count" do
+      for body <- [
+            "from(p in Post, join: s in subquery(from(x in Post, limit: 1)), on: s.id == p.id) |> Repo.all() |> Enum.take(n)",
+            "from(p in Post, preload: [comments: ^from(c in Comment, limit: 1)]) |> Repo.all() |> Enum.take(n)",
+            "Post |> limit(^(n + 1)) |> exclude(:limit) |> Repo.all() |> Enum.take(n)",
+            "q = from(p in Post, order_by: p.id, limit: ^(n + 1))\nRepo.all(q) |> Enum.take(n)"
+          ] do
+        body
+        |> run()
+        |> assert_issue()
+      end
+    end
   end
 
   describe "params and scope" do

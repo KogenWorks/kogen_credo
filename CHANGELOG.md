@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `RepoAllThenTrim` no longer reports `Enum.take`, `Enum.at` or `Enum.slice` on the rows of a query passed to `Repo.all` that visibly carries a `limit` in its `from` or in an `Ecto.Query` step chain without an enclosing `exclude(:limit)`. Other functions in `trimmer_functions` (such as `filter` and `uniq_by`) are still reported, and a variable counts as limited only when every binding of it to `Repo.all` rows in the function is limited.
+- `LimitWithoutStableOrder` adds the `unique_groups` parameter (default `[]`), a list of field-name lists (atoms or strings) representing composite unique keys that hold for every table as `unique_fields` does. A group makes an order complete when every field is in source `order_by` or fixed by source `where` (joined by `and` only, with no `or_where`) and at least one field is in source `order_by`.
+
 - `TestModuleInfo` (used by `GlobalStateInAsync`, `NoGlobalTeardown`, `SerialReason` and `SharedResourceGroup`) now resolves nested `defmodule __MODULE__.*` names under the enclosing module and skips modules whose names cannot be statically resolved (such as `defmodule unquote(name).Helper`) together with their bodies instead of raising.
 - `SerialReason`'s `allowed_modules` parameter now accepts both module atoms and dotted module-name strings.
 - `UnescapedLikeInput` now inspects only the pattern (second argument, after pipe expansion) of `String.replace`, treating it as escaping `%` when it is a string naming `%`, a list containing a string naming `%`, or a `~r`/`~R` regular expression naming `%` outside a negated character class.
