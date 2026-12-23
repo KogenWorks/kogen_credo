@@ -61,6 +61,11 @@ library nor copying a package example establishes the right policy for an
 application. Review actual findings and configure namespaces, codecs, domain
 roots, allowed serial tests and resource groups where needed.
 
+The example configuration enables two duplicate checks: `DuplicateHelper` (this
+library's check for small private helpers with the same name across modules) and
+`DuplicatedCode` (Credo's built-in `Credo.Check.Design.DuplicatedCode` for larger
+copied functions, with `test/` excluded to avoid noise from repeated test data).
+
 OptimumCredo remains independent and owns code-review preferences. Enable both
 libraries where useful, choosing between overlapping policies deliberately.
 

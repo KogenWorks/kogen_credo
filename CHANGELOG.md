@@ -8,6 +8,7 @@
 - `GlobalStateInAsync` and `SharedResourceGroup` have the new parameter `probe_calls` (default `[]`): a function of the test module passed as an atom to one of these calls runs in a VM of its own and is not read.
 - `BroadRescue` now reports a broad `rescue` or `catch` clause only when it loses the error: the clause does not raise again, does not use the bound exception or reason variable and does not name `__STACKTRACE__`. The new parameter `report_kept_errors: true` (default `false`) also reports the clauses that keep the error.
 - `RuntimeEnvDevDefault` now also reports, in `config/runtime.exs`, a developer-machine path after `System.get_env/1 ||`, and example hosts such as `example.com` as a `System.get_env` default (second argument or `||`) in production blocks.
+- `.credo.example.exs` now enables Credo's `Credo.Check.Design.DuplicatedCode` with its default size and `test/` excluded.
 
 ## 0.1.0 (2026-10-28)
 

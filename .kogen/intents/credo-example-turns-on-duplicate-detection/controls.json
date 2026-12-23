@@ -1,0 +1,80 @@
+{
+  "correct": {
+    "files": {
+      ".credo.example.exs": {
+        "patch": "--- a/.credo.example.exs\n+++ b/.credo.example.exs\n@@ -24,3 +24,6 @@\n       checks: %{\n         enabled: [\n+          # DuplicatedCode is Credo's own check; test/ is excluded because\n+          # repeated test data produces noisy findings.\n+          {Credo.Check.Design.DuplicatedCode, [files: %{excluded: [\"test/\"]}]},\n           {KogenCredo.Check.Readability.EmptySetupBlock, []},\n"
+      },
+      "docs/configuration.md": {
+        "patch": "--- a/docs/configuration.md\n+++ b/docs/configuration.md\n@@ -31,3 +31,6 @@\n       checks: %{\n         enabled: [\n+          # DuplicatedCode is Credo's own check; test/ is excluded because\n+          # repeated test data produces noisy findings.\n+          {Credo.Check.Design.DuplicatedCode, [files: %{excluded: [\"test/\"]}]},\n           {KogenCredo.Check.Readability.EmptySetupBlock, []},\n"
+      },
+      "README.md": {
+        "patch": "--- a/README.md\n+++ b/README.md\n@@ -64,4 +64,9 @@\n OptimumCredo remains independent and owns code-review preferences. Enable both\n libraries where useful, choosing between overlapping policies deliberately.\n \n+For duplicate code, `DuplicateHelper` finds small private helpers with the same\n+name copied across modules, while `DuplicatedCode` (which belongs to Credo\n+itself, enabled in the example configuration with `test/` excluded) finds larger\n+copied functions.\n+\n ## Integrity and static-analysis limits\n"
+      },
+      "CHANGELOG.md": {
+        "patch": "--- a/CHANGELOG.md\n+++ b/CHANGELOG.md\n@@ -3,3 +3,4 @@\n ## Unreleased\n \n+- `.credo.example.exs` (and its copy in `docs/configuration.md`) now enables Credo's `Credo.Check.Design.DuplicatedCode` with its default size and `test/` excluded.\n - The new check `TableLockInAsync` reports, in `async: true` modules of a database case template, a literal statement that creates a trigger, changes a table or otherwise locks it until the test's transaction ends.\n"
+      }
+    }
+  },
+  "wrong": [
+    {
+      "name": "DuplicatedCode sets a custom mass_threshold instead of default size",
+      "scenario": "Example configuration enables DuplicatedCode without tests and matches the docs copy",
+      "step": "Then credo-example-turns-on-duplicate-detection: the evaluated \".credo.example.exs\" keeps all 36 existing KogenCredo entries and adds \"Credo.Check.Design.DuplicatedCode\" excluding \"test/\" without \"mass_threshold\"",
+      "files": {
+        ".credo.example.exs": {
+          "patch": "--- a/.credo.example.exs\n+++ b/.credo.example.exs\n@@ -27,3 +27,3 @@\n           # repeated test data produces noisy findings.\n-          {Credo.Check.Design.DuplicatedCode, [files: %{excluded: [\"test/\"]}]},\n+          {Credo.Check.Design.DuplicatedCode, [mass_threshold: 25, files: %{excluded: [\"test/\"]}]},\n           {KogenCredo.Check.Readability.EmptySetupBlock, []},\n"
+        }
+      }
+    },
+    {
+      "name": "DuplicatedCode does not exclude test/ when Credo runs",
+      "scenario": "Credo with the example configuration reports duplicated functions under lib and skips tests",
+      "step": "And credo-example-turns-on-duplicate-detection: Credo reports no \"Credo.Check.Design.DuplicatedCode\" finding under \"test/\"",
+      "files": {
+        ".credo.example.exs": {
+          "patch": "--- a/.credo.example.exs\n+++ b/.credo.example.exs\n@@ -27,3 +27,3 @@\n           # repeated test data produces noisy findings.\n-          {Credo.Check.Design.DuplicatedCode, [files: %{excluded: [\"test/\"]}]},\n+          {Credo.Check.Design.DuplicatedCode, []},\n           {KogenCredo.Check.Readability.EmptySetupBlock, []},\n"
+        }
+      }
+    },
+    {
+      "name": "an existing KogenCredo entry is dropped from .credo.example.exs",
+      "scenario": "Example configuration enables DuplicatedCode without tests and matches the docs copy",
+      "step": "Then credo-example-turns-on-duplicate-detection: the evaluated \".credo.example.exs\" keeps all 36 existing KogenCredo entries and adds \"Credo.Check.Design.DuplicatedCode\" excluding \"test/\" without \"mass_threshold\"",
+      "files": {
+        ".credo.example.exs": {
+          "patch": "--- a/.credo.example.exs\n+++ b/.credo.example.exs\n@@ -54,3 +54,2 @@\n           {KogenCredo.Check.Warning.StubBody, []},\n-          {KogenCredo.Check.Warning.TableLockInAsync, []},\n           {KogenCredo.Check.Warning.TestFsHygiene, []},\n"
+        }
+      }
+    },
+    {
+      "name": "docs/configuration.md is not updated to match .credo.example.exs",
+      "scenario": "Example configuration enables DuplicatedCode without tests and matches the docs copy",
+      "step": "And credo-example-turns-on-duplicate-detection: the elixir block in \"docs/configuration.md\" equals \".credo.example.exs\"",
+      "files": {
+        "docs/configuration.md": {
+          "patch": "--- a/docs/configuration.md\n+++ b/docs/configuration.md\n@@ -31,6 +31,3 @@\n       checks: %{\n         enabled: [\n-          # DuplicatedCode is Credo's own check; test/ is excluded because\n-          # repeated test data produces noisy findings.\n-          {Credo.Check.Design.DuplicatedCode, [files: %{excluded: [\"test/\"]}]},\n           {KogenCredo.Check.Readability.EmptySetupBlock, []},\n"
+        }
+      }
+    },
+    {
+      "name": "README.md omits DuplicatedCode",
+      "scenario": "README and changelog document the duplicate checks",
+      "step": "And credo-example-turns-on-duplicate-detection: \"README.md\" contains \"DuplicatedCode\"",
+      "files": {
+        "README.md": {
+          "patch": "--- a/README.md\n+++ b/README.md\n@@ -66,7 +66,5 @@\n \n-For duplicate code, `DuplicateHelper` finds small private helpers with the same\n-name copied across modules, while `DuplicatedCode` (which belongs to Credo\n-itself, enabled in the example configuration with `test/` excluded) finds larger\n-copied functions.\n+For duplicate code, `DuplicateHelper` finds small private helpers with the same\n+name copied across modules.\n \n ## Integrity and static-analysis limits\n"
+        }
+      }
+    },
+    {
+      "name": "CHANGELOG.md lacks the Unreleased entry",
+      "scenario": "README and changelog document the duplicate checks",
+      "step": "And credo-example-turns-on-duplicate-detection: \"CHANGELOG.md\" between \"## Unreleased\" and \"## 0.1.0\" contains \"DuplicatedCode\"",
+      "files": {
+        "CHANGELOG.md": {
+          "patch": "--- a/CHANGELOG.md\n+++ b/CHANGELOG.md\n@@ -3,4 +3,3 @@\n ## Unreleased\n \n-- `.credo.example.exs` (and its copy in `docs/configuration.md`) now enables Credo's `Credo.Check.Design.DuplicatedCode` with its default size and `test/` excluded.\n - The new check `TableLockInAsync` reports, in `async: true` modules of a database case template, a literal statement that creates a trigger, changes a table or otherwise locks it until the test's transaction ends.\n"
+        }
+      }
+    }
+  ]
+}

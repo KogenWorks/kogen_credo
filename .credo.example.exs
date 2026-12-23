@@ -22,6 +22,9 @@
       },
       checks: %{
         enabled: [
+          # Credo's duplicate check catches larger copied functions. test/ is excluded because
+          # repeated test data produces noisy findings.
+          {Credo.Check.Design.DuplicatedCode, [files: %{excluded: ["test/"]}]},
           {KogenCredo.Check.Readability.EmptySetupBlock, []},
           {KogenCredo.Check.Readability.ErrorReasonString, []},
           {KogenCredo.Check.Readability.JustifiedCoverageIgnore, []},
