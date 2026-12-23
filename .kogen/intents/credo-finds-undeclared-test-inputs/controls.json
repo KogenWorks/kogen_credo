@@ -1,0 +1,55 @@
+{
+ "correct": {
+  "files": {
+   "lib/kogen_credo/check/warning/undeclared_test_input.ex": "defmodule KogenCredo.Check.Warning.UndeclaredTestInput do\n  use Credo.Check,\n    category: :warning,\n    base_priority: :low,\n    param_defaults: [input_paths: ~w(lib priv docs scripts config README.md)],\n    explanations: [\n      check: ~s|input_paths, external_resource, Application.app_dir, File.ls, Path.wildcard, support modules|\n    ]\n\n  alias KogenCredo.CoreSupport.Ast\n\n  @root ~s|/root|\n\n  def run(%Credo.SourceFile{filename: name} = file, params) do\n    if String.ends_with?(name, ~s|_test.exs|), do: issues(file, params), else: []\n  end\n\n  defp issues(file, params) do\n    meta = IssueMeta.for(file, params)\n    inputs = Params.get(params, :input_paths, __MODULE__)\n    ast = file |> Credo.SourceFile.ast() |> Ast.expand_pipes()\n    dir = Path.expand(Path.dirname(file.filename), @root)\n\n    for body <- [ast | Enum.map(Ast.modules(ast), &elem(&1, 2))],\n        {line, path} <- undeclared(Ast.strip_modules(body), dir),\n        input?(path, inputs) do\n      format_issue(meta,\n        message: ~s|#{path} is undeclared: add @external_resource \"#{path}\"|,\n        line_no: line\n      )\n    end\n  end\n\n  defp input?(path, inputs),\n    do: Enum.any?(inputs, &(path == &1 or String.starts_with?(path, &1 <> ~s|/|)))\n\n  defp undeclared(body, dir) do\n    state = %{known: %{}, dir: dir, declared: [], reads: []}\n    {_, state} = Macro.prewalk(body, state, &{&1, step(&1, &2)})\n    Enum.reject(state.reads, fn {_, path} -> path in state.declared end)\n  end\n\n  defp step({:@, _, [{:external_resource, _, [node]}]}, state) do\n    case project_path(node, state) do\n      {:ok, path} -> %{state | declared: [path | state.declared]}\n      :error -> state\n    end\n  end\n\n  defp step({:@, _, [{name, _, [node]}]}, state), do: remember(state, {:attr, name}, node)\n  defp step({:=, _, [{name, _, nil}, node]}, state), do: remember(state, name, node)\n\n  defp step({{:., _, [{:__aliases__, _, [module]}, fun]}, meta, [_ | _] = args}, state) do\n    case read(module, fun, args, state) do\n      {:ok, path} -> %{state | reads: state.reads ++ [{meta[:line], path}]}\n      :error -> state\n    end\n  end\n\n  defp step(_, state), do: state\n\n  defp remember(state, key, node) do\n    case value(node, state) do\n      {:ok, path} -> put_in(state.known[key], path)\n      :error -> %{state | known: Map.delete(state.known, key)}\n    end\n  end\n\n  defp read(:File, fun, [source | rest], state)\n       when fun in [:read, :read!, :stream!, :open, :open!, :cp, :cp!, :cp_r, :cp_r!] do\n    if fun in [:stream!, :open, :open!] and Enum.any?(rest, &write_mode?/1),\n      do: :error,\n      else: project_path(source, state)\n  end\n\n  defp read(:Code, fun, [source | rest], state)\n       when fun in [:require_file, :eval_file, :compile_file] do\n    with {:ok, folder} <- folder(rest, state),\n         {:ok, path} <- value(source, state) do\n      relative(Path.expand(path, folder))\n    end\n  end\n\n  defp read(_, _, _, _), do: :error\n\n  defp write_mode?(modes), do: is_list(modes) and Enum.any?(modes, &(&1 in [:write, :append]))\n\n  defp folder([], _), do: {:ok, @root}\n\n  defp folder([node], state) do\n    with {:ok, path} <- value(node, state), do: {:ok, Path.expand(path, @root)}\n  end\n\n  defp project_path(node, state) do\n    with {:ok, path} <- value(node, state), do: relative(Path.expand(path, @root))\n  end\n\n  defp relative(@root <> <<?/, path::binary>>), do: {:ok, path}\n  defp relative(_), do: :error\n\n  defp value(path, _) when is_binary(path), do: {:ok, path}\n  defp value({:__DIR__, _, _}, state), do: {:ok, state.dir}\n  defp value({:@, _, [{name, _, nil}]}, state), do: Map.fetch(state.known, {:attr, name})\n  defp value({name, _, nil}, state), do: Map.fetch(state.known, name)\n\n  defp value({{:., _, [{:__aliases__, _, [:Path]}, fun]}, _, args}, state)\n       when fun in [:join, :expand] do\n    args = if match?([[_ | _]], args), do: hd(args), else: args\n    results = Enum.map(args, &value(&1, state))\n\n    if Enum.all?(results, &match?({:ok, _}, &1)),\n      do: {:ok, path(fun, Enum.map(results, &elem(&1, 1)))},\n      else: :error\n  end\n\n  defp value(_, _), do: :error\n\n  defp path(:join, parts), do: Path.join(parts)\n  defp path(:expand, [path]), do: Path.expand(path, @root)\n  defp path(:expand, [path, base]), do: Path.expand(path, Path.expand(base, @root))\nend\n",
+   ".credo.example.exs": {"patch": "--- a/.credo.example.exs\n+++ b/.credo.example.exs\n@@ -60,2 +60,3 @@\n           {KogenCredo.Check.Warning.UnboundedWait, []},\n+          {KogenCredo.Check.Warning.UndeclaredTestInput, []},\n           {KogenCredo.Check.Warning.UnescapedLikeInput, []},\n"},
+   "docs/configuration.md": {"patch": "--- a/docs/configuration.md\n+++ b/docs/configuration.md\n@@ -67,2 +67,3 @@\n           {KogenCredo.Check.Warning.UnboundedWait, []},\n+          {KogenCredo.Check.Warning.UndeclaredTestInput, []},\n           {KogenCredo.Check.Warning.UnescapedLikeInput, []},\n"},
+   "docs/checks.md": {"patch": "--- a/docs/checks.md\n+++ b/docs/checks.md\n@@ -2,3 +2,3 @@\n \n-These 37 checks are explicitly enabled through `.credo.exs`; see\n+These 38 checks are explicitly enabled through `.credo.exs`; see\n [the example configuration](configuration.md). This catalog describes version 0.1.0.\n@@ -50,2 +50,3 @@\n | --- | --- | --- | --- |\n+| `KogenCredo.Check.Warning.UndeclaredTestInput` | A test reads an undeclared repository file, so `mix test --stale` misses its changes. | `low` | `[input_paths: [\"lib\", \"priv\", \"docs\", \"scripts\", \"config\", \"README.md\"]]` |\n | `KogenCredo.Check.Readability.EmptySetupBlock` | Empty `setup` blocks add noise to test files without providing any value. Remove them to keep tests concise. | `low` | `[]` |\n"},
+   "CHANGELOG.md": {"patch": "--- a/CHANGELOG.md\n+++ b/CHANGELOG.md\n@@ -4,2 +4,3 @@\n \n+- The new check `UndeclaredTestInput` reports a test read of a repository file without `@external_resource`.\n - The new check `SingletonTestGroup` reports an ExUnit `group:` that only one test module names, and a `group:` value that is no literal atom.\n"}
+  }
+ },
+ "wrong": [
+  {
+   "name": "a declaration is compared as written",
+   "scenario": "Only a declaration of the same file counts, however it is written",
+   "step": "Then credo-finds-undeclared-test-inputs: a module with the declaration whose test reads \"priv/tools.json\" gives this many findings:",
+   "files": {"lib/kogen_credo/check/warning/undeclared_test_input.ex": {"patch": "--- a/lib/kogen_credo/check/warning/undeclared_test_input.ex\n+++ b/lib/kogen_credo/check/warning/undeclared_test_input.ex\n@@ -43,6 +43,3 @@\n   defp step({:@, _, [{:external_resource, _, [node]}]}, state) do\n-    case project_path(node, state) do\n-      {:ok, path} -> %{state | declared: [path | state.declared]}\n-      :error -> state\n-    end\n+    %{state | declared: [node | state.declared]}\n   end\n"}}
+  },
+  {
+   "name": "an input folder counts at any depth",
+   "scenario": "Only a known path under an input path is reported",
+   "step": "Then credo-finds-undeclared-test-inputs: a test that runs the code gives this many findings:",
+   "files": {"lib/kogen_credo/check/warning/undeclared_test_input.ex": {"patch": "--- a/lib/kogen_credo/check/warning/undeclared_test_input.ex\n+++ b/lib/kogen_credo/check/warning/undeclared_test_input.ex\n@@ -34,3 +34,3 @@\n   defp input?(path, inputs),\n-    do: Enum.any?(inputs, &(path == &1 or String.starts_with?(path, &1 <> ~s|/|)))\n+    do: KogenCredo.CoreSupport.Paths.in_paths?(path, inputs)\n \n"}}
+  },
+  {
+   "name": "a declaration covers every module of the file",
+   "scenario": "A declaration does not cover a second module of the same file",
+   "step": "Then credo-finds-undeclared-test-inputs: the check without parameters reports these lines and no other:",
+   "files": {"lib/kogen_credo/check/warning/undeclared_test_input.ex": {"patch": "--- a/lib/kogen_credo/check/warning/undeclared_test_input.ex\n+++ b/lib/kogen_credo/check/warning/undeclared_test_input.ex\n@@ -23,4 +23,3 @@\n \n-    for body <- [ast | Enum.map(Ast.modules(ast), &elem(&1, 2))],\n-        {line, path} <- undeclared(Ast.strip_modules(body), dir),\n+    for {line, path} <- undeclared(ast, dir),\n         input?(path, inputs) do\n"}}
+  },
+  {
+   "name": "an opening for writing counts as a read",
+   "scenario": "Every reading call is reported and a write is not",
+   "step": "Then credo-finds-undeclared-test-inputs: a test that runs the code gives this many findings:",
+   "files": {"lib/kogen_credo/check/warning/undeclared_test_input.ex": {"patch": "--- a/lib/kogen_credo/check/warning/undeclared_test_input.ex\n+++ b/lib/kogen_credo/check/warning/undeclared_test_input.ex\n@@ -70,3 +70,3 @@\n        when fun in [:read, :read!, :stream!, :open, :open!, :cp, :cp!, :cp_r, :cp_r!] do\n-    if fun in [:stream!, :open, :open!] and Enum.any?(rest, &write_mode?/1),\n+    if fun in [:stream!, :open, :open!] and Enum.any?(rest, &write_mode?/1) and fun == :none,\n       do: :error,\n"}}
+  },
+  {
+   "name": "the folder argument of a Code call is ignored",
+   "scenario": "The second argument of a Code call is the folder the path counts from",
+   "step": "Then credo-finds-undeclared-test-inputs: the check without parameters reports these lines and no other:",
+   "files": {"lib/kogen_credo/check/warning/undeclared_test_input.ex": {"patch": "--- a/lib/kogen_credo/check/warning/undeclared_test_input.ex\n+++ b/lib/kogen_credo/check/warning/undeclared_test_input.ex\n@@ -79,3 +79,3 @@\n          {:ok, path} <- value(source, state) do\n-      relative(Path.expand(path, folder))\n+      relative(Path.expand(path, if(folder, do: @root)))\n     end\n"}}
+  },
+  {
+   "name": "__DIR__ is always the test folder",
+   "scenario": "__DIR__ is the folder of the test file",
+   "step": "Then credo-finds-undeclared-test-inputs: the check without parameters reports these lines and no other:",
+   "files": {"lib/kogen_credo/check/warning/undeclared_test_input.ex": {"patch": "--- a/lib/kogen_credo/check/warning/undeclared_test_input.ex\n+++ b/lib/kogen_credo/check/warning/undeclared_test_input.ex\n@@ -21,3 +21,3 @@\n     ast = file |> Credo.SourceFile.ast() |> Ast.expand_pipes()\n-    dir = Path.expand(Path.dirname(file.filename), @root)\n+    dir = Path.expand(~s|test|, @root)\n \n"}}
+  },
+  {
+   "name": "the copy in docs/configuration.md lacks the check",
+   "scenario": "The documentation lists the check",
+   "step": "And credo-finds-undeclared-test-inputs: \"docs/configuration.md\" contains the whole text of \".credo.example.exs\"",
+   "files": {"docs/configuration.md": {"patch": "--- a/docs/configuration.md\n+++ b/docs/configuration.md\n@@ -67,3 +67,2 @@\n           {KogenCredo.Check.Warning.UnboundedWait, []},\n-          {KogenCredo.Check.Warning.UndeclaredTestInput, []},\n           {KogenCredo.Check.Warning.UnescapedLikeInput, []},\n"}}
+  }
+ ]
+}

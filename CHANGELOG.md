@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The new check `UndeclaredTestInput` reports, in `_test.exs` files, a read of a known repository file under `input_paths` that the module does not declare with `@external_resource`, so `mix test --stale` would not rerun the test when only that file changes.
 - The new check `SingletonTestGroup` reports an ExUnit `group:` that only one test module names, and a `group:` value that is no literal atom.
 - `RepoAllThenTrim` no longer reports `Enum.take`, `Enum.at` or `Enum.slice` on the rows of a query passed to `Repo.all` that visibly carries a `limit` in its `from` or in an `Ecto.Query` step chain without an enclosing `exclude(:limit)`. Other functions in `trimmer_functions` (such as `filter` and `uniq_by`) are still reported, and a variable counts as limited only when every binding of it to `Repo.all` rows in the function is limited.
 - `LimitWithoutStableOrder` adds the `unique_groups` parameter (default `[]`), a list of field-name lists (atoms or strings) representing composite unique keys that hold for every table as `unique_fields` does. A group makes an order complete when every field is in source `order_by` or fixed by source `where` (joined by `and` only, with no `or_where`) and at least one field is in source `order_by`.

@@ -65,6 +65,7 @@ The editable source is `.credo.example.exs` at the package root. This page is ge
           {KogenCredo.Check.Warning.TestHasNoAssertions, []},
           {KogenCredo.Check.Warning.TestModuleShape, []},
           {KogenCredo.Check.Warning.UnboundedWait, []},
+          {KogenCredo.Check.Warning.UndeclaredTestInput, []},
           {KogenCredo.Check.Warning.UnescapedLikeInput, []},
           {KogenCredo.Check.Warning.VacuousTest, []},
           {KogenCredo.Check.Warning.VariableModuleCall, []},
