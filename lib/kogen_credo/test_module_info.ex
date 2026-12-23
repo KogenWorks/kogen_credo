@@ -186,9 +186,13 @@ defmodule KogenCredo.TestModuleInfo do
 
   defp collect_modules(_, _), do: []
 
-  # Calls in a nested module belong to that module (scanned on its own), and `quote` bodies are
-  # code the module generates, not code it runs.
-  defp strip_out_of_scope(body) do
+  @doc """
+  Cuts nested modules and `quote` blocks out of a module `body`: calls in a nested module belong
+  to that module (scanned on its own), and `quote` bodies are code the module generates, not code
+  it runs.
+  """
+  @spec strip_out_of_scope(Macro.t()) :: Macro.t()
+  def strip_out_of_scope(body) do
     Macro.prewalk(body, fn
       {:defmodule, _, _} -> :ok
       {:quote, _, _} -> :ok
@@ -196,8 +200,12 @@ defmodule KogenCredo.TestModuleInfo do
     end)
   end
 
-  # A function passed by name to a probe call runs in a VM of its own.
-  defp strip_probed(body, aliases, probe_calls) do
+  @doc """
+  Cuts out of a module `body` the functions whose name is passed as an atom to one of
+  `probe_calls` (see "Probe calls" above). Pipes in `body` must be expanded already.
+  """
+  @spec strip_probed(Macro.t(), SafetySupport.aliases(), [String.t()]) :: Macro.t()
+  def strip_probed(body, aliases, probe_calls) do
     passed =
       for node <- Macro.prewalker(body),
           {mod, fun, args} <- [call_of(node, aliases)],

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The new check `TableLockInAsync` reports, in `async: true` modules of a database case template, a literal statement that creates a trigger, changes a table or otherwise locks it until the test's transaction ends.
 - `GlobalStateInAsync`, `SharedResourceGroup`, `SerialReason` and `NoGlobalTeardown` now read a module that uses an undeclared case template when the last part of the template's name ends in `Case` and the `use` line has a literal `async:` option. Expect new findings in projects that did not declare their templates in `case_templates`.
 - The new `case_templates` value `:ignore` leaves the modules that use a template unread.
 - `GlobalStateInAsync` and `SharedResourceGroup` have the new parameter `probe_calls` (default `[]`): a function of the test module passed as an atom to one of these calls runs in a VM of its own and is not read.

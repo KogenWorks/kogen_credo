@@ -1,6 +1,6 @@
 # KogenCredo checks
 
-These 35 checks are explicitly enabled through `.credo.exs`; see
+These 36 checks are explicitly enabled through `.credo.exs`; see
 [the example configuration](configuration.md). This catalog describes version 0.1.0.
 Each module documents its detection boundaries, examples and parameters.
 Heuristic findings are advice, not proof that code is incorrect. Review findings
@@ -25,6 +25,12 @@ are not read). In a module with several `use` lines, `ExUnit.Case` or a declared
 template decides before an undeclared one, and a template declared `:ignore`
 leaves the module unread whatever else it uses.
 
+In `TableLockInAsync`, `case_templates` means something else: it is a list of
+strings such as `"DataCase"`, each compared with the last name part of the used
+template after alias expansion. A module that uses a listed template with the
+literal option `async: true` is read, and no other module is. The list replaces
+the default `["DataCase", "ConnCase", "LiveCase", "FeatureCase"]`.
+
 ## Probe calls
 
 `GlobalStateInAsync` and `SharedResourceGroup` take `probe_calls`, a list of names
@@ -33,6 +39,10 @@ VM of its own. A function whose name is passed as an atom to one of them is not
 read, in any arity; a function it calls is still read unless it is passed too. The
 call is named in full or through an alias and may be piped into. Names inside a
 tuple, list or option of the call do not count.
+
+`TableLockInAsync` takes `probe_calls` with the same rule for the functions
+passed to them. There the call runs the function in a database of its own, so a
+table it locks blocks no other test.
 
 ## Catalog
 
@@ -65,6 +75,7 @@ tuple, list or option of the call do not count.
 | `KogenCredo.Check.Warning.SkippedTest` | Skipped tests (`@tag :skip`, `@tag skip: true`, `@moduletag :skip`, etc.) hide failures and erode the test suite over time. | `high` | `[allow_with_comment: false]` |
 | `KogenCredo.Check.Warning.StringKeyAccess` | Decode external JSON/YAML/params once, in a codec module, into a struct, and use struct fields inside the core. String-keyed maps spread the wire shape through the code base and turn typos into silent `nil`s. | `low` | `[included_paths: ["lib/"], excluded_paths: [], codec_modules: [], codec_globs: []]` |
 | `KogenCredo.Check.Warning.StubBody` | A function that returns `:not_implemented` or raises "TODO" passes compilation and type checks while doing nothing. Implement the behaviour now, or leave the function out so the missing capability is a compile-time error rather than a runtime surprise. | `low` | `[included_paths: ["lib/"], excluded_paths: [], stub_atoms: [:not_implemented, :unimplemented, :not_yet_implemented], stub_exceptions: [NotImplementedError, UnimplementedError], stub_pattern: ~r/\b(not (yet )?implemented\|unimplemented\|todo\|stub(bed)?\|placeholder\|not supported yet)\b/i]` |
+| `KogenCredo.Check.Warning.TableLockInAsync` | A trigger or table change in an async database test keeps a lock on the table until the test's transaction ends, so other tests that write to it wait or deadlock. Give the test a schema or database of its own, or make the module serial with its reason. Statements built in variables or in helper modules are not followed, and a wrapper is trusted. | `low` | `[case_templates: ["DataCase", "ConnCase", "LiveCase", "FeatureCase"], isolated_tags: [], wrappers: [], probe_calls: []]` |
 | `KogenCredo.Check.Warning.TestFsHygiene` | `@tag :tmp_dir` makes ExUnit create `tmp/<Module>/<test>` under the working directory, which is the project tree. Writes to project-relative paths or to `File.cwd!/0` pollute it as well, and a polluted tree breaks "clean tree after tests" gates. Build a unique directory under `System.tmp_dir!/0` and remove it in `on_exit/1`, or take the path from the test's setup. | `low` | `[included_paths: ["test/"], excluded_paths: [], allow_tmp_dir_paths: [], allow_write_paths: []]` |
 | `KogenCredo.Check.Warning.TestHasNoAssertions` | A test without an assertion passes whenever the code does not crash. Add an assertion about the result or side effect that the test name promises, or delete the test. | `low` | `[file_suffixes: ["_test.exs"], test_macros: [:test], assertion_helpers: [], assertion_prefixes: ["verify", "expect", "flunk"], count_pattern_matches: true]` |
 | `KogenCredo.Check.Warning.TestModuleShape` | Async test modules run concurrently and fail fast on hidden global state; large test modules hide unrelated behaviour. Use `async: true`, inject dependencies instead of mutating globals, and split modules by behaviour. Serial modules need an explicit, reviewed `serial_allowed` entry. | `low` | `[file_suffixes: ["_test.exs"], max_tests: 30, serial_allowed: [], case_suffix: "Case", require_async: true]` |
