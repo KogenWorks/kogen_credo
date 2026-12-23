@@ -9,11 +9,18 @@ defmodule KogenCredo.Check.Warning.NoGlobalTeardown do
   relies on the app's table or process. Start a private instance instead
   (`start_supervised/1` with a per-test name, a table created in `setup`).
 
+  A module that uses an undeclared case template is read when the last part of
+  the template's name ends in `Case` and the `use` line has a literal `async:`
+  option; an undeclared template without one, or with another name, is not read.
+  `case_templates` overrides this, and `:ignore` leaves the modules that use a
+  template unread.
+
   ## Params
 
     * `allowed_targets` - target names (e.g. `"MyApp.Cache"`, `":my_table"`
       without the colon: `"my_table"`) that may be torn down.
-    * `case_templates` - declared case templates (see `KogenCredo.TestModuleInfo`).
+    * `case_templates` - declared case templates (`:inherit`, `:async`, `:serial`,
+      `:ignore`; see `KogenCredo.TestModuleInfo`).
     * `included_files` - path globs. Default `["test/**/*_test.exs"]`.
 
   ## Limits
@@ -59,7 +66,13 @@ defmodule KogenCredo.Check.Warning.NoGlobalTeardown do
       """,
       params: [
         allowed_targets: "Target names that tests may tear down.",
-        case_templates: "Map of case template module name => :inherit | :async | :serial.",
+        case_templates: """
+        Map of case template module name => :inherit | :async | :serial | :ignore.
+        An undeclared template is read, with mode and group from the `use` line,
+        when the last part of its name ends in `Case` and that line has a literal
+        `async:` option (`true` or `false`); otherwise it is not read. `:ignore`
+        leaves the modules that use a template unread.
+        """,
         included_files: "Path globs of files to check."
       ]
     ]

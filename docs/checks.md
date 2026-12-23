@@ -10,6 +10,32 @@ Parameters below are defaults, not a recommended policy for every application.
 Checks requiring project-specific namespaces, paths, domains, codec modules or
 allowed serial tests need those settings supplied deliberately.
 
+## Case templates
+
+`GlobalStateInAsync`, `SharedResourceGroup`, `SerialReason` and `NoGlobalTeardown`
+read test modules. A module that uses an undeclared case template is read when the
+last part of the template's name (after alias expansion) ends in `Case` and the
+`use` line has a literal `async:` option, `true` or `false`; mode and group come
+from that line, as with `:inherit`. An undeclared template without a literal
+`async:` option, or with another name, is not read.
+
+`case_templates` declares a template as `:inherit` (the `use` line applies),
+`:async` or `:serial` (that mode is forced), or `:ignore` (the modules that use it
+are not read). In a module with several `use` lines, `ExUnit.Case` or a declared
+template decides before an undeclared one, and a template declared `:ignore`
+leaves the module unread whatever else it uses.
+
+## Probe calls
+
+`GlobalStateInAsync` and `SharedResourceGroup` take `probe_calls`, a list of names
+such as `"Shop.Probe.run!"`, for calls that run a function of the test module in a
+VM of its own. A function whose name is passed as an atom to one of them is not
+read, in any arity; a function it calls is still read unless it is passed too. The
+call is named in full or through an alias and may be piped into. Names inside a
+tuple, list or option of the call do not count.
+
+## Catalog
+
 | Check | Behavior | Base priority | Default parameters |
 | --- | --- | --- | --- |
 | `KogenCredo.Check.Readability.EmptySetupBlock` | Empty `setup` blocks add noise to test files without providing any value. Remove them to keep tests concise. | `low` | `[]` |
@@ -26,7 +52,7 @@ allowed serial tests need those settings supplied deliberately.
 | `KogenCredo.Check.Warning.FailOpenWith` | Let `with` return the non-matching value as-is (no `else`), or match the exact error shapes the clauses can produce and translate them. Never invent a result for a value you did not expect, and never let `{:error, reason}` become `nil`, `[]` or `:ok`: the caller cannot tell "nothing found" from "the read failed". | `low` | `[included_paths: ["lib/"], excluded_paths: [], flag_case: true, flag_identity_else: true]` |
 | `KogenCredo.Check.Warning.ForbiddenCall` | Calls that mutate global state (`System.put_env`, `File.cd!`), sleep for a fixed time or bypass an injected port should be impossible to add silently. Configure `rules` with the exact calls, a message that says what to use instead, and optional `paths`/`allow` scopes. | `low` | `[rules: [], presets: [], preset_allow: ["test/support/"]]` |
 | `KogenCredo.Check.Warning.GlobalNameInventory` | A global name (PubSub topic, named ETS table, registered process name) makes every test that touches it share state with every other test. Accept an option with a default so tests can pass a unique name. | `low` | `[kinds: [:topic, :ets, :persistent_term, :process_name], allowed_names: [], included_files: ["lib/**/*.ex"]]` |
-| `KogenCredo.Check.Warning.GlobalStateInAsync` | Async test modules must not write node-wide state. Application env, `System.put_env`, global mocks, named ETS tables, fixed file paths, `Logger.configure` and `:persistent_term.put` leak into concurrently running modules. | `low` | `[case_templates: %{}, kinds: [:env, :mock_global, :ets, :file, :cwd, :logger, :persistent_term], included_files: ["test/**/*_test.exs"]]` |
+| `KogenCredo.Check.Warning.GlobalStateInAsync` | Async test modules must not write node-wide state. Application env, `System.put_env`, global mocks, named ETS tables, fixed file paths, `Logger.configure` and `:persistent_term.put` leak into concurrently running modules. | `low` | `[case_templates: %{}, probe_calls: [], kinds: [:env, :mock_global, :ets, :file, :cwd, :logger, :persistent_term], included_files: ["test/**/*_test.exs"]]` |
 | `KogenCredo.Check.Warning.LimitWithoutStableOrder` | `limit` without a total `order_by` returns an arbitrary subset when sort values tie, so pagination repeats and skips rows. | `low` | `[unique_fields: [:id], ignore_limit_one: true, included_paths: [], excluded_paths: ["test/**"]]` |
 | `KogenCredo.Check.Warning.NoCredoDisable` | `# credo:disable-for-...` hides a finding instead of fixing it. Fix the code, or change the check configuration in a reviewed place. Note: this check is advisory and can itself be suppressed or disabled, see the module documentation. | `low` | `[allowed_directives: [], allowed_checks: []]` |
 | `KogenCredo.Check.Warning.NoGlobalTeardown` | Tests must not delete or stop named, app-owned state. | `low` | `[allowed_targets: [], case_templates: %{}, included_files: ["test/**/*_test.exs"]]` |
@@ -35,7 +61,7 @@ allowed serial tests need those settings supplied deliberately.
 | `KogenCredo.Check.Warning.RepoInLoop` | A Repo call inside an iteration runs one query per element (N+1). | `low` | `[loop_functions: [:map, :each, :flat_map, :reduce, :reduce_while, :map_reduce, :filter, :reject, :find, :any?, :all?, :sort_by, :group_by, :min_by, :max_by], repo_functions: [:all, :stream, :one, :one!, :get, :get!, :get_by, :get_by!, :exists?, :aggregate, :preload, :reload, :reload!, :insert, :insert!, :update, :update!, :delete, :delete!, :insert_or_update, :insert_or_update!], max_depth: 3, repo_names: ["Repo"], repo_modules: [], included_paths: [], excluded_paths: ["test/**"]]` |
 | `KogenCredo.Check.Warning.RuntimeEnvDevDefault` | Developer-machine paths and, in production blocks, example hosts such as `example.com` as `System.get_env` defaults (second argument or `\|\|`) let the application start without the variable, with a path that does not exist on the server or with an example host in its links and mails. | `high` | `[]` |
 | `KogenCredo.Check.Warning.SerialReason` | A serial test module adds its whole run time to the suite's serial phase. Declare why it must be serial with `@moduletag serial: :reason`, using the project's vocabulary, so the reason can be reviewed and later removed. | `low` | `[serial_vocabulary: [:env, :ets, :file, :cwd, :mock_global, :logger, :persistent_term, :pubsub, :named_process, :sandbox_shared, :external], case_templates: %{}, allowed_modules: [], included_files: ["test/**/*_test.exs"]]` |
-| `KogenCredo.Check.Warning.SharedResourceGroup` | Async modules that touch the same global resource (env key, named ETS table, fixed path, PubSub topic) must be in the same `group:` so they run one after another. | `low` | `[case_templates: %{}, kinds: [:env, :ets, :file, :topic, :persistent_term], included_files: ["test/**/*_test.exs"]]` |
+| `KogenCredo.Check.Warning.SharedResourceGroup` | Async modules that touch the same global resource (env key, named ETS table, fixed path, PubSub topic) must be in the same `group:` so they run one after another. | `low` | `[case_templates: %{}, probe_calls: [], kinds: [:env, :ets, :file, :topic, :persistent_term], included_files: ["test/**/*_test.exs"]]` |
 | `KogenCredo.Check.Warning.SkippedTest` | Skipped tests (`@tag :skip`, `@tag skip: true`, `@moduletag :skip`, etc.) hide failures and erode the test suite over time. | `high` | `[allow_with_comment: false]` |
 | `KogenCredo.Check.Warning.StringKeyAccess` | Decode external JSON/YAML/params once, in a codec module, into a struct, and use struct fields inside the core. String-keyed maps spread the wire shape through the code base and turn typos into silent `nil`s. | `low` | `[included_paths: ["lib/"], excluded_paths: [], codec_modules: [], codec_globs: []]` |
 | `KogenCredo.Check.Warning.StubBody` | A function that returns `:not_implemented` or raises "TODO" passes compilation and type checks while doing nothing. Implement the behaviour now, or leave the function out so the missing capability is a compile-time error rather than a runtime surprise. | `low` | `[included_paths: ["lib/"], excluded_paths: [], stub_atoms: [:not_implemented, :unimplemented, :not_yet_implemented], stub_exceptions: [NotImplementedError, UnimplementedError], stub_pattern: ~r/\b(not (yet )?implemented\|unimplemented\|todo\|stub(bed)?\|placeholder\|not supported yet)\b/i]` |

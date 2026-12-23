@@ -110,10 +110,29 @@ defmodule KogenCredo.Check.Warning.SerialReasonTest do
     |> refute_issues()
   end
 
-  test "an undeclared template is not analysed" do
+  test "an undeclared Case template is analysed only with a literal async option" do
     "defmodule SampleTest do\n  use MyApp.DataCase, async: false\nend\n"
     |> run()
-    |> refute_issues()
+    |> assert_issue()
+
+    for use_line <- [
+          "use MyApp.DataCase",
+          "use MyApp.DataCase, async: @mode",
+          "use MyApp.DataCase, group: :db",
+          "use MyApp.DataCase, :feature",
+          "use MyApp.Fixtures, async: false",
+          "use MyApp.DataCase.Fixtures, async: false"
+        ] do
+      "defmodule SampleTest do\n  #{use_line}\nend\n"
+      |> run()
+      |> refute_issues()
+    end
+  end
+
+  test "the name of an undeclared template is taken after alias expansion" do
+    "defmodule SampleTest do\n  alias MyApp.DataCase, as: Data\n  use Data, async: false\nend\n"
+    |> run()
+    |> assert_issue()
   end
 
   describe "case_templates" do

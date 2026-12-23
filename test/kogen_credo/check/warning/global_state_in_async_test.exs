@@ -95,7 +95,7 @@ defmodule KogenCredo.Check.Warning.GlobalStateInAsyncTest do
     |> refute_issues()
   end
 
-  test "case_templates resolve async mode; undeclared templates are quiet" do
+  test "case_templates resolve async mode; undeclared templates are read" do
     src = """
     defmodule SampleTest do
       use MyApp.Case, async: true
@@ -108,12 +108,68 @@ defmodule KogenCredo.Check.Warning.GlobalStateInAsyncTest do
     src
     |> to_source_file("test/s_test.exs")
     |> run_check(GlobalStateInAsync)
-    |> refute_issues()
+    |> assert_issue()
 
     src
     |> to_source_file("test/s_test.exs")
     |> run_check(GlobalStateInAsync, case_templates: %{"MyApp.Case" => :inherit})
     |> assert_issue()
+  end
+
+  test "an undeclared template takes mode and group from the use line" do
+    for {use_line, count} <- [
+          {"use MyApp.DataCase, async: true", 1},
+          {"use MyApp.DataCase, async: true, group: :mode", 0},
+          {"use MyApp.DataCase, async: false", 0},
+          {"use MyApp.DataCase", 0},
+          {"use MyApp.Fixtures, async: true", 0},
+          {"use MyApp.DataCase.Fixtures, async: true", 0}
+        ] do
+      issues =
+        """
+        defmodule SampleTest do
+          #{use_line}
+          test "a", do: System.put_env("A", "1")
+        end
+        """
+        |> to_source_file("test/s_test.exs")
+        |> run_check(GlobalStateInAsync)
+
+      assert {use_line, length(issues)} == {use_line, count}
+    end
+  end
+
+  test "a function passed to a probe call is not read" do
+    body = ~S"""
+      alias Shop.Probe
+
+      test "a" do
+        Probe.run!(__MODULE__, :aliased)
+        :piped |> Shop.Probe.run!()
+        Shop.Probe.run!(:guarded)
+        Shop.Probe.run!([:listed], name: :in_option)
+        Shop.Runner.run!(:other_call)
+      end
+
+      def aliased, do: System.put_env("aliased", "1")
+      def piped, do: System.put_env("piped", "1")
+      defp guarded(value \\ "1")
+      defp guarded(value) when is_binary(value), do: System.put_env("guarded", value)
+      def guarded(value, extra), do: System.put_env("guarded", value <> extra)
+      def listed, do: System.put_env("listed", "1")
+      def in_option, do: System.put_env("in_option", "1")
+      def other_call, do: System.put_env("other_call", "1")
+      def not_passed, do: System.put_env("not_passed", "1")
+    """
+
+    keys =
+      body
+      |> run("async: true", probe_calls: ["Shop.Probe.run!"])
+      |> Enum.map(fn issue -> Regex.run(~r/OS:(\w+)/, issue.message, capture: :all_but_first) end)
+      |> List.flatten()
+      |> Enum.sort()
+
+    assert keys == ["in_option", "listed", "not_passed", "other_call"]
   end
 
   test "kinds param narrows the report" do

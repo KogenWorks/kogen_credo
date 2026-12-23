@@ -106,10 +106,14 @@ The `ForbiddenCall` async-test preset uses `only_async: true` rules and checks
 literal `async: true` modules. Explicit rules can inspect other scopes. `SizeLimits`
 excludes `~H` markup from function length; use `count_template_lines: true` to count it.
 
-Checks that infer test state through custom case templates need a `case_templates`
-map, for example `%{"MyApp.DataCase" => :inherit, "MyAppWeb.ConnCase" => :inherit}`.
-Supply it to the relevant checks before treating zero findings as coverage of
-those templates. Serial-case exemptions should describe reviewed shared resources.
+`GlobalStateInAsync`, `SharedResourceGroup`, `SerialReason` and `NoGlobalTeardown`
+read a module that uses a project case template when the last part of the
+template's name ends in `Case` and the `use` line has a literal `async:` option,
+`true` or `false`; mode and group come from that line. Other templates are not read.
+Declare a template in the `case_templates` map of these checks when this rule does
+not fit it: `:inherit`, `:async` or `:serial` to read it, for example
+`%{"MyApp.Fixtures" => :inherit}`, or `:ignore` to leave the modules that use it
+unread. Serial-case exemptions should describe reviewed shared resources.
 
 ## Development
 

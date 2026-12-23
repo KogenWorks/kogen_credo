@@ -8,14 +8,19 @@ defmodule KogenCredo.Check.Warning.SerialReason do
   be audited and each reason challenged ("prove a module is serial before
   keeping it so").
 
+  A module that uses an undeclared case template is read when the last part of
+  the template's name ends in `Case` and the `use` line has a literal `async:`
+  option; an undeclared template without one, or with another name, is not read.
+  `case_templates` overrides this, and `:ignore` leaves the modules that use a
+  template unread.
+
   ## Params
 
     * `serial_vocabulary` - allowed reason atoms. An empty list accepts any atom.
       Default: `[:env, :ets, :file, :cwd, :mock_global, :logger, :persistent_term, :pubsub, :named_process, :sandbox_shared, :external]`.
     * `case_templates` - case templates to resolve, as a map of module name to
-      `:inherit` (forwards `async:`), `:async` or `:serial` (forces that mode).
-      See `KogenCredo.TestModuleInfo`. A `use` of an undeclared template is not
-      analysed.
+      `:inherit` (forwards `async:`), `:async` or `:serial` (forces that mode), or
+      `:ignore` (not read). See `KogenCredo.TestModuleInfo`.
     * `allowed_modules` - module names exempt from the check (for a protected
       list kept in configuration).
     * `included_files` - path globs the check applies to. Default `["test/**/*_test.exs"]`.
@@ -68,7 +73,13 @@ defmodule KogenCredo.Check.Warning.SerialReason do
       """,
       params: [
         serial_vocabulary: "Allowed `serial:` reason atoms; `[]` accepts any atom.",
-        case_templates: "Map of case template module name => :inherit | :async | :serial.",
+        case_templates: """
+        Map of case template module name => :inherit | :async | :serial | :ignore.
+        An undeclared template is read, with mode and group from the `use` line,
+        when the last part of its name ends in `Case` and that line has a literal
+        `async:` option (`true` or `false`); otherwise it is not read. `:ignore`
+        leaves the modules that use a template unread.
+        """,
         allowed_modules: "Module names exempt from the check.",
         included_files: "Path globs of files to check."
       ]

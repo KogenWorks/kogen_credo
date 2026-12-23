@@ -7,7 +7,9 @@ The editable source is `.credo.example.exs` at the package root. This page is ge
 ```elixir
 # Copy or merge these entries into your default configuration before running mix credo --strict.
 # The async_safe_tests preset applies only to literal async: true modules.
-# Declare custom case_templates on test-state checks; see README.md.
+# Test-state checks read a case template whose name ends in Case when the use line has a
+# literal async: option. Declare other templates in case_templates as :inherit, :async or
+# :serial, or as :ignore to leave their modules unread; see README.md.
 # Explicit opt-in configuration. Review each detector and its parameters in docs/checks.md.
 %{
   configs: [

@@ -199,7 +199,41 @@ defmodule KogenCredo.Check.Warning.AsyncScopeTest do
 
       GlobalStateInAsync
       |> run(src, case_templates: %{})
-      |> refute_issues()
+      |> assert_issue()
+    end
+
+    test "a template declared :ignore leaves its modules unread, also beside another one" do
+      for uses <- [
+            "use MyApp.DataCase, async: true",
+            "use ExUnit.Case, async: true\n  use MyApp.DataCase",
+            "use MyApp.ConnCase, async: true\n  use MyApp.DataCase"
+          ] do
+        """
+        defmodule SampleTest do
+          #{uses}
+          test "a", do: Application.put_env(:app, :mode, 1)
+        end
+        """
+        |> then(&run(GlobalStateInAsync, &1, case_templates: %{"MyApp.DataCase" => :ignore}))
+        |> refute_issues()
+      end
+    end
+
+    test "ExUnit.Case or a declared template decides before an undeclared one" do
+      for {uses, params} <- [
+            {"use MyApp.DataCase, async: true\n  use ExUnit.Case, async: false", []},
+            {"use MyApp.DataCase, async: true\n  use MyApp.Sandbox",
+             [case_templates: %{"MyApp.Sandbox" => :serial}]}
+          ] do
+        """
+        defmodule SampleTest do
+          #{uses}
+          test "a", do: Application.put_env(:app, :mode, 1)
+        end
+        """
+        |> then(&run(GlobalStateInAsync, &1, params))
+        |> refute_issues()
+      end
     end
   end
 

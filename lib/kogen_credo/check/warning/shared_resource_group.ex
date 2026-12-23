@@ -16,9 +16,19 @@ defmodule KogenCredo.Check.Warning.SharedResourceGroup do
   across files. `analyze/2` is the same logic as a pure function over source
   files for tests and tooling.
 
+  A module that uses an undeclared case template is read when the last part of
+  the template's name ends in `Case` and the `use` line has a literal `async:`
+  option; an undeclared template without one, or with another name, is not read.
+  Mode and group then come from that line. `case_templates` overrides this, and
+  `:ignore` leaves the modules that use a template unread.
+
   ## Params
 
-    * `case_templates` - declared case templates (see `KogenCredo.TestModuleInfo`).
+    * `case_templates` - declared case templates (`:inherit`, `:async`, `:serial`,
+      `:ignore`; see `KogenCredo.TestModuleInfo`).
+    * `probe_calls` - calls such as `"Shop.Probe.run!"` that run a function of the
+      test module in a VM of its own; a function passed to one of them as an atom
+      is not read. Default `[]`.
     * `kinds` - resource kinds compared. Default `[:env, :ets, :file, :topic, :persistent_term]`.
     * `included_files` - path globs. Default `["test/**/*_test.exs"]`.
 
@@ -36,6 +46,7 @@ defmodule KogenCredo.Check.Warning.SharedResourceGroup do
     run_on_all: true,
     param_defaults: [
       case_templates: %{},
+      probe_calls: [],
       kinds: [:env, :ets, :file, :topic, :persistent_term],
       included_files: ["test/**/*_test.exs"]
     ],
@@ -50,7 +61,18 @@ defmodule KogenCredo.Check.Warning.SharedResourceGroup do
       **Good:** both use `use ExUnit.Case, async: true, group: :app_mode`.
       """,
       params: [
-        case_templates: "Map of case template module name => :inherit | :async | :serial.",
+        case_templates: """
+        Map of case template module name => :inherit | :async | :serial | :ignore.
+        An undeclared template is read, with mode and group from the `use` line,
+        when the last part of its name ends in `Case` and that line has a literal
+        `async:` option (`true` or `false`); otherwise it is not read. `:ignore`
+        leaves the modules that use a template unread.
+        """,
+        probe_calls: """
+        Names of calls such as `"Shop.Probe.run!"` that run a function of the test
+        module in a VM of its own. A function whose name is passed as an atom to
+        one of them is not read.
+        """,
         kinds: "Resource kinds compared across modules.",
         included_files: "Path globs of files to check."
       ]
@@ -85,8 +107,8 @@ defmodule KogenCredo.Check.Warning.SharedResourceGroup do
   @doc """
   Pure analysis. Returns `[%{filename, line, trigger, message, resource, module}]`.
 
-  `params` takes the same keys as the check (`:case_templates`, `:kinds`,
-  `:included_files`); missing keys use the defaults.
+  `params` takes the same keys as the check (`:case_templates`, `:probe_calls`,
+  `:kinds`, `:included_files`); missing keys use the defaults.
   """
   @spec analyze([Credo.SourceFile.t()], keyword()) :: [map()]
   def analyze(source_files, params \\ []) do
@@ -102,12 +124,13 @@ defmodule KogenCredo.Check.Warning.SharedResourceGroup do
 
   defp async_modules(source_files, params) do
     templates = Params.get(params, :case_templates, __MODULE__)
+    probe_calls = Params.get(params, :probe_calls, __MODULE__)
     included = Params.get(params, :included_files, __MODULE__)
 
     for sf <- source_files,
         SafetySupport.path_matches?(sf.filename, included),
         ast <- [Credo.SourceFile.ast(sf)],
-        info <- TestModuleInfo.parse(ast, case_templates: templates),
+        info <- TestModuleInfo.parse(ast, case_templates: templates, probe_calls: probe_calls),
         info.mode == :async do
       {sf.filename, info}
     end

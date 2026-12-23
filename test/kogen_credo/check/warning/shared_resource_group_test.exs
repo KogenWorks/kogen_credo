@@ -146,10 +146,29 @@ defmodule KogenCredo.Check.Warning.SharedResourceGroupTest do
         custom_case_file("BTest", "test/b_test.exs")
       ]
 
-      assert SharedResourceGroup.analyze(tpl) == []
+      assert length(SharedResourceGroup.analyze(tpl)) == 2
 
       assert length(SharedResourceGroup.analyze(tpl, case_templates: %{"My.Case" => :inherit})) ==
                2
+    end
+  end
+
+  describe "probe_calls" do
+    test "a function passed to a probe call does not touch the resource" do
+      probed = """
+        test "a", do: Shop.Probe.run!(:boot)
+        def boot, do: System.put_env("A", "1")
+      """
+
+      files = [
+        file("ATest", "async: true", probed),
+        file("BTest", "async: true", "  test \"b\", do: System.put_env(\"A\", \"2\")\n")
+      ]
+
+      assert length(SharedResourceGroup.analyze(files)) == 2
+      assert length(SharedResourceGroup.analyze(files, probe_calls: ["Shop.Runner.run!"])) == 2
+      assert SharedResourceGroup.analyze(files, probe_calls: ["Shop.Probe.run!"]) == []
+      assert run_check(files, SharedResourceGroup, probe_calls: ["Shop.Probe.run!"]) == []
     end
   end
 

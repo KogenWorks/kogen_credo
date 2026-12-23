@@ -14,6 +14,21 @@ defmodule KogenCredo.Check.Warning.NoGlobalTeardownTest do
     |> run_check(NoGlobalTeardown, params)
   end
 
+  test "reads an undeclared case template with a literal async option" do
+    for {use_line, count} <- [
+          {"use MyApp.DataCase, async: false", 1},
+          {"use MyApp.DataCase", 0},
+          {"use MyApp.Fixtures, async: false", 0}
+        ] do
+      issues =
+        "defmodule SampleTest do\n  #{use_line}\n  test \"a\", do: Application.stop(:my_app)\nend\n"
+        |> to_source_file("test/sample_test.exs")
+        |> run_check(NoGlobalTeardown)
+
+      assert {use_line, length(issues)} == {use_line, count}
+    end
+  end
+
   test "reports :ets.delete/1 of a literal named table" do
     "  setup do\n    :ets.delete(:app_cache)\n  end\n"
     |> run()

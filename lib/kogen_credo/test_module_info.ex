@@ -2,8 +2,8 @@ defmodule KogenCredo.TestModuleInfo do
   @moduledoc """
   Reads ExUnit test modules out of an AST, for the async-safety checks.
 
-  For every `defmodule` that directly `use`s `ExUnit.Case` (or a configured
-  case template) it reports:
+  For every `defmodule` that directly `use`s `ExUnit.Case` (or a case template,
+  see below) it reports:
 
     * `:mode`: `:async` or `:serial`, from the literal `async:` option;
       `:unknown` when the option is not a literal boolean.
@@ -17,18 +17,40 @@ defmodule KogenCredo.TestModuleInfo do
 
   ## Case templates
 
-  Modules that `use` anything other than `ExUnit.Case` are invisible unless
-  the template is declared. Declare templates as a map or keyword list from
-  module name to behaviour:
+  A module that uses an undeclared template is read when the last part of the
+  template's name (after alias expansion) ends in `Case` and the `use` site has a
+  literal `async:` option, `true` or `false`. Mode and group then come from the
+  options at the `use` site, as with `:inherit`. An undeclared template without a
+  literal `async:` option, or with another name, stays unread.
 
-      %{"MyApp.DataCase" => :inherit, "MyApp.AsyncCase" => :async, "MyApp.SerialCase" => :serial}
+  Declare a template when this rule does not fit it, as a map or keyword list
+  from module name to behaviour:
+
+      %{
+        "MyApp.Fixtures" => :inherit,
+        "MyApp.AsyncCase" => :async,
+        "MyApp.SerialCase" => :serial,
+        "MyApp.PropertyCase" => :ignore
+      }
 
     * `:inherit`: the template forwards its options to `use ExUnit.Case`, so the
       `async:` and `group:` given at the `use` site apply (default serial).
     * `:async` / `:serial`: the template forces that mode regardless of options.
+    * `:ignore`: modules that use the template are not read.
 
-  An undeclared template yields no module at all (the checks stay quiet) rather
-  than a guess. The declaration is not verified against the template source.
+  In a module with several `use` lines, `ExUnit.Case` or a declared template
+  decides before an undeclared one, and a template declared `:ignore` leaves the
+  module unread whatever else it uses. Declarations are not verified against the
+  template source.
+
+  ## Probe calls
+
+  The `:probe_calls` option lists calls by name, such as `"Shop.Probe.run!"`,
+  that run a function of the test module in a VM of its own. A function whose
+  name is itself an argument of such a call (also through a pipe, and with the
+  call named in full or through an alias) is not read, in any arity. A function
+  it calls is still read unless it is passed too. Names inside a tuple, list or
+  option of the call do not count.
 
   ## Limits
 
@@ -72,10 +94,11 @@ defmodule KogenCredo.TestModuleInfo do
   @type t :: %__MODULE__{}
 
   @doc "Normalises a template declaration (map or keyword/tuple list) to a string-keyed map."
-  @spec normalize_templates(map() | list()) :: %{String.t() => :async | :serial | :inherit}
+  @spec normalize_templates(map() | list()) ::
+          %{String.t() => :async | :serial | :inherit | :ignore}
   def normalize_templates(config) do
     for {name, kind} <- Enum.to_list(config || []),
-        kind in [:async, :serial, :inherit],
+        kind in [:async, :serial, :inherit, :ignore],
         into: %{},
         do: {module_name(name), kind}
   end
@@ -87,7 +110,8 @@ defmodule KogenCredo.TestModuleInfo do
   end
 
   @doc """
-  Parses test modules from `ast`. Options: `:case_templates` (see moduledoc).
+  Parses test modules from `ast`. Options: `:case_templates` and `:probe_calls`
+  (see moduledoc).
   """
   @spec parse(Macro.t(), keyword()) :: [t()]
   def parse(ast, opts \\ []) do
@@ -97,28 +121,30 @@ defmodule KogenCredo.TestModuleInfo do
       |> normalize_templates()
 
     aliases = SafetySupport.aliases(ast)
+    probe_calls = Keyword.get(opts, :probe_calls, [])
 
     ast
     |> modules()
-    |> Enum.flat_map(&parse_module(&1, aliases, templates))
+    |> Enum.flat_map(&parse_module(&1, aliases, templates, probe_calls))
   end
 
-  defp parse_module({name, line, body}, aliases, templates) do
+  defp parse_module({name, line, body}, aliases, templates, probe_calls) do
     stmts = statements(body)
 
     case detect_mode(stmts, aliases, templates) do
       nil -> []
-      detected -> [build_info({name, line}, detected, stmts, body, aliases)]
+      detected -> [build_info({name, line}, detected, stmts, body, {aliases, probe_calls})]
     end
   end
 
-  defp build_info({name, line}, {mode, group, template}, stmts, body, aliases) do
+  defp build_info({name, line}, {mode, group, template}, stmts, body, {aliases, probe_calls}) do
     attrs = attrs(stmts)
 
     scan =
       body
       |> strip_out_of_scope()
       |> QuerySupport.expand_pipes()
+      |> strip_probed(aliases, probe_calls)
 
     {accesses, teardowns, created} = scan_calls(scan, aliases, attrs)
 
@@ -170,6 +196,29 @@ defmodule KogenCredo.TestModuleInfo do
     end)
   end
 
+  # A function passed by name to a probe call runs in a VM of its own.
+  defp strip_probed(body, aliases, probe_calls) do
+    passed =
+      for node <- Macro.prewalker(body),
+          {mod, fun, args} <- [call_of(node, aliases)],
+          "#{mod}.#{fun}" in probe_calls,
+          arg <- args,
+          is_atom(arg),
+          into: MapSet.new(),
+          do: arg
+
+    Macro.prewalk(body, fn
+      {definer, _, [head | _]} = node when definer in [:def, :defp] ->
+        if function_name(head) in passed, do: :ok, else: node
+
+      node ->
+        node
+    end)
+  end
+
+  defp function_name({:when, _, [head, _]}), do: function_name(head)
+  defp function_name({name, _, _}), do: name
+
   defp statements({:__block__, _, stmts}), do: stmts
   defp statements(nil), do: []
   defp statements(stmt), do: [stmt]
@@ -177,25 +226,35 @@ defmodule KogenCredo.TestModuleInfo do
   # -- mode ------------------------------------------------------------------
 
   defp detect_mode(stmts, aliases, templates) do
-    Enum.find_value(stmts, fn
-      {:use, _, [{:__aliases__, _, parts} | rest]} when is_list(parts) ->
-        if Enum.all?(parts, &is_atom/1) do
-          name =
-            parts
-            |> SafetySupport.expand(aliases)
-            |> Enum.join(".")
+    uses = Enum.flat_map(stmts, &use_of(&1, aliases))
 
-          mode_for(name, List.first(rest) || [], templates)
-        end
-
-      _ ->
-        nil
-    end)
+    if Enum.any?(uses, fn {name, _} -> templates[name] == :ignore end) do
+      nil
+    else
+      Enum.find_value(uses, &known_mode(&1, templates)) ||
+        Enum.find_value(uses, &undeclared_mode/1)
+    end
   end
 
-  defp mode_for("ExUnit.Case", opts, _), do: from_options(opts, nil)
+  # [{expanded module name, options}] for a `use` of a literal module, else [].
+  defp use_of({:use, _, [{:__aliases__, _, parts} | rest]}, aliases) when is_list(parts) do
+    if Enum.all?(parts, &is_atom/1) do
+      name =
+        parts
+        |> SafetySupport.expand(aliases)
+        |> Enum.join(".")
 
-  defp mode_for(name, opts, templates) do
+      [{name, List.first(rest) || []}]
+    else
+      []
+    end
+  end
+
+  defp use_of(_, _), do: []
+
+  defp known_mode({"ExUnit.Case", opts}, _), do: from_options(opts, nil)
+
+  defp known_mode({name, opts}, templates) do
     case Map.fetch(templates, name) do
       {:ok, :inherit} ->
         from_options(opts, name)
@@ -208,6 +267,20 @@ defmodule KogenCredo.TestModuleInfo do
         nil
     end
   end
+
+  # Only reached when no `use` is `ExUnit.Case` or a declared template.
+  defp undeclared_mode({name, opts}) do
+    last_part =
+      name
+      |> String.split(".")
+      |> List.last()
+
+    if String.ends_with?(last_part, "Case") and literal_async?(opts),
+      do: from_options(opts, name)
+  end
+
+  defp literal_async?(opts),
+    do: is_list(opts) and Keyword.keyword?(opts) and is_boolean(opts[:async])
 
   defp from_options(opts, template) do
     kw = if is_list(opts) and Keyword.keyword?(opts), do: opts, else: []
