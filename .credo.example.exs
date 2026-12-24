@@ -59,6 +59,9 @@
           {KogenCredo.Check.Warning.TestHasNoAssertions, []},
           {KogenCredo.Check.Warning.TestModuleShape, []},
           {KogenCredo.Check.Warning.TestReadsSource, []},
+          # Name the helpers that start a VM or a program, such as
+          # start_calls: ["MyApp.ProbeSupport.run!"].
+          {KogenCredo.Check.Warning.TestStartsOsProcess, [start_calls: []]},
           {KogenCredo.Check.Warning.UnboundedWait, []},
           {KogenCredo.Check.Warning.UndeclaredTestInput, []},
           {KogenCredo.Check.Warning.UnescapedLikeInput, []},

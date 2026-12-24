@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The new check `TestStartsOsProcess` reports, in `_test.exs` files, a start of a VM or a program (`System.cmd`, `System.shell`, `:os.cmd`, `Port.open`, `:erlang.open_port`, `:peer`, `:slave` or a helper named in `start_calls`, default `[]`) for which no `os_process` tag states one of the accepted reasons.
 - The new check `SelfWrittenExpectation` reports, in any function of `_test.exs` files, `assert` and `refute` expressions whose values are all self-written with at least one coming through `Jason.decode!` or `JSON.decode!`.
 - The new check `TestReadsSource` reports, in `_test.exs` files, calls of `File.read`, `File.read!` and `File.stream!` of known paths under `source_paths` (default `["lib", "docs", "priv/repo/migrations"]`) or `.md` files outside `priv` and `test`, except whole-text comparisons against non-test-text expressions.
 - The new check `UndeclaredTestInput` reports, in `_test.exs` files, a read of a known repository file under `input_paths` that the module does not declare with `@external_resource`, so `mix test --stale` would not rerun the test when only that file changes.
