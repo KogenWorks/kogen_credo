@@ -65,6 +65,9 @@
           {KogenCredo.Check.Warning.UnboundedWait, []},
           {KogenCredo.Check.Warning.UndeclaredTestInput, []},
           {KogenCredo.Check.Warning.UnescapedLikeInput, []},
+          # Name the support functions that start a second VM, the same ones as for
+          # TestStartsOsProcess.
+          {KogenCredo.Check.Warning.UnlistedStartHelper, [start_calls: []]},
           {KogenCredo.Check.Warning.VacuousTest, []},
           {KogenCredo.Check.Warning.VariableModuleCall, []},
           {KogenCredo.Check.Warning.WeakAssertion, []}

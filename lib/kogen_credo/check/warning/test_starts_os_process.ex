@@ -73,6 +73,7 @@ defmodule KogenCredo.Check.Warning.TestStartsOsProcess do
 
   alias KogenCredo.CoreSupport.Aliases
   alias KogenCredo.CoreSupport.Ast
+  alias KogenCredo.CoreSupport.Calls
   alias KogenCredo.CoreSupport.Scope
   alias KogenCredo.CoreSupport.Settings
   alias KogenCredo.TestModuleInfo
@@ -89,7 +90,6 @@ defmodule KogenCredo.Check.Warning.TestStartsOsProcess do
   @setup_blocks [:setup, :setup_all]
   @definers [:def, :defp, :defmacro, :defmacrop]
   @typespecs [:spec, :type, :typep, :opaque, :callback, :macrocallback]
-  @text_sigils [:sigil_s, :sigil_S, :sigil_c, :sigil_C]
 
   # Metadata key that tells which module and which block or function a node belongs to.
   @owner :kogen_start_owner
@@ -164,7 +164,7 @@ defmodule KogenCredo.Check.Warning.TestStartsOsProcess do
   end
 
   defp mark({definer, meta, [head | rest]}, context, state) when definer in @definers do
-    {name, args, guard} = head_parts(head)
+    {name, args, guard} = Calls.head_parts(head)
 
     {inner, registered} =
       if definer in [:def, :defp] and name != nil,
@@ -208,19 +208,17 @@ defmodule KogenCredo.Check.Warning.TestStartsOsProcess do
     {{:@, put_owner(meta, context), [marked]}, pending_tag(done, name, value)}
   end
 
-  defp mark({:&, _, [{:/, _, [{{:., _, _} = dot, meta, []}, arity]}]}, context, state)
-       when is_integer(arity),
-       do: mark({dot, Keyword.put(meta, :captured, arity), []}, context, state)
+  defp mark({form, meta, args} = node, context, state) do
+    case Calls.capture(node) do
+      {:ok, call} ->
+        mark(call, context, state)
 
-  defp mark({:&, _, [{:/, _, [{name, meta, variable}, arity]}]}, context, state)
-       when is_atom(name) and is_atom(variable) and is_integer(arity),
-       do: mark({name, Keyword.put(meta, :captured, arity), []}, context, state)
+      :error ->
+        {marked_form, formed} = mark(form, context, state)
+        {marked_args, done} = mark(args, context, formed)
 
-  defp mark({form, meta, args}, context, state) do
-    {marked_form, formed} = mark(form, context, state)
-    {marked_args, done} = mark(args, context, formed)
-
-    {{marked_form, put_owner(meta, context), marked_args}, done}
+        {{marked_form, put_owner(meta, context), marked_args}, done}
+    end
   end
 
   defp mark({left, right}, context, state) do
@@ -238,22 +236,12 @@ defmodule KogenCredo.Check.Warning.TestStartsOsProcess do
   defp put_owner(meta, context),
     do: Keyword.put(meta, @owner, Map.take(context, [:module, :place, :explained?]))
 
-  defp head_parts({:when, _, [call, guard]}) do
-    {name, args, _} = head_parts(call)
-    {name, args, guard}
-  end
-
-  defp head_parts({name, _, args}) when is_atom(name) and is_list(args), do: {name, args, nil}
-  defp head_parts({name, _, _}) when is_atom(name), do: {name, [], nil}
-  defp head_parts(other), do: {nil, [other], nil}
-
   # A function is known by its full arity; default arguments let shorter calls reach it.
   defp enter_function(name, args, context, state) do
-    full = length(args)
-    defaults = Enum.count(args, &match?({:\\, _, _}, &1))
+    {full, reaching} = Calls.arities(args)
 
     functions =
-      Enum.reduce((full - defaults)..full, state.functions, fn arity, known ->
+      Enum.reduce(reaching, state.functions, fn arity, known ->
         Map.put(known, {context.module, name, arity}, full)
       end)
 
@@ -337,7 +325,8 @@ defmodule KogenCredo.Check.Warning.TestStartsOsProcess do
   end
 
   defp node_facts({name, meta, args}, env, setting) when is_atom(name) and is_list(args) do
-    module = import_of(name, arity(args, meta), env.imports, setting)
+    pair = {name, Calls.arity(args, meta)}
+    module = Calls.imported(env.imports, pair, &kind(&1, name, setting.start_calls))
     call = %{module: module, name: name, written: to_string(name), own?: true}
 
     call_facts(call, args, meta, setting)
@@ -354,21 +343,8 @@ defmodule KogenCredo.Check.Warning.TestStartsOsProcess do
       else: start_facts(call, args, meta, setting)
   end
 
-  defp arity(args, meta), do: meta[:captured] || length(args)
-
   defp local_arity(name, args, meta, %{functions: functions}),
-    do: functions[{meta[@owner].module, name, arity(args, meta)}]
-
-  # The module that a start called by its bare name is imported from.
-  defp import_of(name, arity, imports, %{start_calls: start_calls}) do
-    Enum.find_value(imports, fn {module, only} ->
-      if imports?(only, {name, arity}) and kind(module, name, start_calls), do: module
-    end)
-  end
-
-  defp imports?(:all, _), do: true
-  defp imports?({:except, pairs}, pair), do: pair not in pairs
-  defp imports?(pairs, pair), do: pair in pairs
+    do: functions[{meta[@owner].module, name, Calls.arity(args, meta)}]
 
   defp kind(nil, _, _), do: nil
   defp kind("System", :cmd, _), do: :program
@@ -377,10 +353,13 @@ defmodule KogenCredo.Check.Warning.TestStartsOsProcess do
   defp kind("Port", :open, _), do: :port
   defp kind(":erlang", :open_port, _), do: :port
 
-  defp kind(module, name, _) when module in [":peer", ":slave"] and name in [:start, :start_link],
-    do: :second_vm
-
-  defp kind(module, name, start_calls), do: if("#{module}.#{name}" in start_calls, do: :helper)
+  defp kind(module, name, start_calls) do
+    cond do
+      Calls.second_vm?(module, name) -> :second_vm
+      "#{module}.#{name}" in start_calls -> :helper
+      true -> nil
+    end
+  end
 
   defp start_facts(%{module: module, name: name, written: written}, args, meta, setting) do
     case kind(module, name, setting.start_calls) do
@@ -441,7 +420,7 @@ defmodule KogenCredo.Check.Warning.TestStartsOsProcess do
 
   # A capture that takes the program as its argument is named by the call.
   defp program_name({:&, _, [index]}, call) when is_integer(index), do: call
-  defp program_name(node, _), do: literal_text(node) || Macro.to_string(node)
+  defp program_name(node, _), do: Calls.literal_text(node) || Macro.to_string(node)
 
   defp first_word({:<<>>, _, [text | _]} = node, call) when is_binary(text),
     do: word_before_interpolation(text, node, call)
@@ -451,7 +430,7 @@ defmodule KogenCredo.Check.Warning.TestStartsOsProcess do
        do: word_before_interpolation(text, node, call)
 
   defp first_word(node, call) do
-    case literal_text(node) do
+    case Calls.literal_text(node) do
       nil ->
         program_name(node, call)
 
@@ -470,25 +449,21 @@ defmodule KogenCredo.Check.Warning.TestStartsOsProcess do
     end
   end
 
-  defp literal_text(text) when is_binary(text), do: text
-
-  defp literal_text({sigil, _, [{:<<>>, _, [text]}, _]})
-       when sigil in @text_sigils and is_binary(text),
-       do: text
-
-  defp literal_text([_ | _] = chars) do
-    if Enum.all?(chars, &is_integer/1), do: List.to_string(chars)
-  end
-
-  defp literal_text(_), do: nil
-
   # -- reach -------------------------------------------------------------------
 
   defp unexplained(facts) do
     calls = function_calls(facts)
     callers = Enum.map(calls, fn {caller, callee} -> {callee, caller} end)
-    holding = closure(starting_functions(facts), callers)
-    reached = closure(called_by_blocks(facts), calls)
+
+    holding =
+      facts
+      |> starting_functions()
+      |> Calls.closure(callers)
+
+    reached =
+      facts
+      |> called_by_blocks()
+      |> Calls.closure(calls)
 
     Enum.filter(facts, &(not &1.owner.explained? and reported?(&1, holding, reached)))
   end
@@ -511,13 +486,6 @@ defmodule KogenCredo.Check.Warning.TestStartsOsProcess do
         callee <- keys,
         into: MapSet.new(),
         do: callee
-  end
-
-  # Adds to `set` the ends of the edges that begin in it, until nothing is new.
-  defp closure(set, edges) do
-    grown = for {from, to} <- edges, MapSet.member?(set, from), into: set, do: to
-
-    if MapSet.equal?(grown, set), do: set, else: closure(grown, edges)
   end
 
   # A start in a function that a block reaches is reported at the calls in the blocks.
