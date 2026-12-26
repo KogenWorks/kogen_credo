@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The new check `TestCapturesStderr` reports `ExUnit.CaptureIO.capture_io/2,3` and `with_io/2,3` calls on literal `:stderr` or `:standard_error` in files under `test/`, always reporting them under `test/support` and exempting calls directly inside serial test modules outside `test/support`.
+
 - The new check `UnlistedStartHelper` reports, in files under a `test/support` folder, a public function that starts a second Erlang VM (`:peer`, `:slave`, or `elixir`, `mix`, `erl` or `iex` through `System.cmd`, `Port.open` or `:erlang.open_port`), itself or through functions of its module, and is not named in `start_calls` (default `[]`).
 - The new check `TestStartsOsProcess` reports, in `_test.exs` files, a start of a VM or a program (`System.cmd`, `System.shell`, `:os.cmd`, `Port.open`, `:erlang.open_port`, `:peer`, `:slave` or a helper named in `start_calls`, default `[]`) for which no `os_process` tag states one of the accepted reasons.
 - The new check `SelfWrittenExpectation` reports, in any function of `_test.exs` files, `assert` and `refute` expressions whose values are all self-written with at least one coming through `Jason.decode!` or `JSON.decode!`.

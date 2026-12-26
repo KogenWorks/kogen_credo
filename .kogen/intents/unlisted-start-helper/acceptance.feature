@@ -222,7 +222,7 @@ Feature: Support helpers that start a second Erlang VM and are not listed are re
       | strings             |
       | other modules       |
       | comment             |
-    And unlisted-start-helper: "docs/checks.md" contains "These 42 checks are explicitly enabled"
+    And unlisted-start-helper: "docs/checks.md" contains "These 43 checks are explicitly enabled"
     And unlisted-start-helper: "docs/checks.md" has a row of the check
     And unlisted-start-helper: ".credo.example.exs" contains "{KogenCredo.Check.Warning.UnlistedStartHelper, [start_calls: []]}"
     And unlisted-start-helper: "docs/configuration.md" contains the whole text of ".credo.example.exs"

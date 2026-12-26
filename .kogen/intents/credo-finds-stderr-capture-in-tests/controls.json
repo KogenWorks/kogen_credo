@@ -1,0 +1,81 @@
+{
+  "correct": {
+    "files": {
+      "lib/kogen_credo/check/warning/test_captures_stderr.ex": "defmodule KogenCredo.Check.Warning.TestCapturesStderr do\n  use Credo.Check,\n    base_priority: :low,\n    category: :warning,\n    param_defaults: [],\n    explanations: [\n      check: \"\"\"\n      Capturing `:stderr` or `:standard_error` with `ExUnit.CaptureIO` unregisters\n      the VM-wide `:standard_error` process, registers a temporary `StringIO` under\n      that name, and closes it when the capture ends. When an asynchronous test or\n      a helper called by async tests runs that capture, other concurrent tests\n      writing to standard error can fail on a terminated device.\n\n      **Bad:**\n      ```elixir\n      # test/support/helper.ex\n      defmodule Shop.Helper do\n        def run(fun), do: ExUnit.CaptureIO.with_io(:stderr, fun)\n      end\n      ```\n\n      **Good:** inject a per-test error IO device such as `StringIO`, or move the\n      capture into an `async: false` test module outside `test/support`.\n      \"\"\"\n    ]\n\n  alias KogenCredo.CoreSupport.Aliases\n  alias KogenCredo.CoreSupport.Ast\n  alias KogenCredo.CoreSupport.Calls\n  alias KogenCredo.CoreSupport.Paths\n  alias KogenCredo.CoreSupport.Scope\n\n  @capture_funs [:capture_io, :with_io]\n  @stderr_devices [:stderr, :standard_error]\n  @owner :kogen_stderr_owner\n  @top_level_use :kogen_stderr_top_use\n\n  @doc false\n  @impl Credo.Check\n  def run(%SourceFile{filename: filename} = source_file, params) do\n    if Paths.in_paths?(filename, [\"test/\"]),\n      do: issues(source_file, params, Paths.in_paths?(filename, [\"test/support\"])),\n      else: []\n  end\n\n  defp issues(source_file, params, support?) do\n    ast =\n      source_file\n      |> SourceFile.ast()\n      |> Ast.expand_pipes()\n\n    {marked, %{locals: locals}} = mark(ast, nil, %{modules: 0, locals: MapSet.new()})\n\n    %{uses: uses, calls: calls} =\n      Scope.walk(marked, %{uses: [], calls: []}, &collect(&1, &2, &3, locals))\n\n    serial =\n      if support?,\n        do: MapSet.new(),\n        else: serial_modules(uses)\n\n    issue_meta = IssueMeta.for(source_file, params)\n\n    calls\n    |> Enum.reject(&(&1.module != nil and MapSet.member?(serial, &1.module)))\n    |> Enum.sort_by(& &1.line)\n    |> Enum.map(&issue(issue_meta, &1))\n  end\n\n  defp issue(issue_meta, %{name: name, arity: arity, device: device, line: line}) do\n    format_issue(issue_meta,\n      message:\n        \"`ExUnit.CaptureIO.#{name}/#{arity}` on `#{inspect(device)}` replaces the VM-wide \" <>\n          \"`:standard_error` process and races with async tests. Inject a per-test error IO \" <>\n          \"device such as `StringIO`, or move the capture into an `async: false` test module.\",\n      trigger: to_string(name),\n      line_no: line\n    )\n  end\n\n  defp mark({:quote, _, args}, _, state) when is_list(args), do: {nil, state}\n\n  defp mark({:defmodule, meta, [name, [do: body]]}, owner, state) do\n    {marked_name, named} = mark(name, owner, state)\n    id = named.modules + 1\n    {marked_body, done} = mark_top_level(body, id, %{named | modules: id})\n\n    {{:defmodule, put_owner(meta, owner), [marked_name, [do: marked_body]]}, done}\n  end\n\n  defp mark({definer, meta, [head | rest]}, owner, state)\n       when definer in [:def, :defp, :defmacro, :defmacrop] do\n    state = register_local(head, owner, state)\n    {marked_args, done} = mark([head | rest], owner, state)\n    {{definer, put_owner(meta, owner), marked_args}, done}\n  end\n\n  defp mark({form, meta, args}, owner, state) do\n    {marked_form, formed} = mark(form, owner, state)\n    {marked_args, done} = mark(args, owner, formed)\n    {{marked_form, put_owner(meta, owner), marked_args}, done}\n  end\n\n  defp mark({left, right}, owner, state) do\n    {marked_left, halfway} = mark(left, owner, state)\n    {marked_right, done} = mark(right, owner, halfway)\n    {{marked_left, marked_right}, done}\n  end\n\n  defp mark(list, owner, state) when is_list(list),\n    do: Enum.map_reduce(list, state, &mark(&1, owner, &2))\n\n  defp mark(other, _, state), do: {other, state}\n\n  defp mark_top_level({:__block__, meta, stmts}, id, state) when is_list(stmts) do\n    {marked, done} = Enum.map_reduce(stmts, state, &mark_top_stmt(&1, id, &2))\n    {{:__block__, put_owner(meta, id), marked}, done}\n  end\n\n  defp mark_top_level(stmt, id, state), do: mark_top_stmt(stmt, id, state)\n\n  defp mark_top_stmt({:use, meta, args}, id, state) when is_list(args) do\n    {marked_args, done} = mark(args, id, state)\n    meta = meta |> put_owner(id) |> Keyword.put(@top_level_use, id)\n    {{:use, meta, marked_args}, done}\n  end\n\n  defp mark_top_stmt(stmt, id, state), do: mark(stmt, id, state)\n\n  defp put_owner(meta, owner), do: Keyword.put(meta, @owner, owner)\n\n  defp register_local(head, owner, state) do\n    case Calls.head_parts(head) do\n      {nil, _, _} ->\n        state\n\n      {name, args, _guard} ->\n        {_full, reaching} = Calls.arities(args)\n\n        locals =\n          Enum.reduce(reaching, state.locals, fn arity, set ->\n            MapSet.put(set, {owner, name, arity})\n          end)\n\n        %{state | locals: locals}\n    end\n  end\n\n  defp collect({:use, meta, [target | rest]}, env, acc, _locals) do\n    case meta[@top_level_use] do\n      nil ->\n        acc\n\n      id ->\n        name = Aliases.resolve(target, env.aliases)\n        opts = List.first(rest) || []\n        %{acc | uses: [{id, name, opts} | acc.uses]}\n    end\n  end\n\n  defp collect({{:., _, [target, name]}, meta, [device | _] = args}, env, acc, _locals)\n       when name in @capture_funs and length(args) in [2, 3] and device in @stderr_devices do\n    if Aliases.resolve(target, env.aliases) == \"ExUnit.CaptureIO\" do\n      call = %{module: meta[@owner], name: name, arity: length(args), device: device, line: meta[:line]}\n      %{acc | calls: [call | acc.calls]}\n    else\n      acc\n    end\n  end\n\n  defp collect({name, meta, [device | _] = args}, env, acc, locals)\n       when name in @capture_funs and length(args) in [2, 3] and device in @stderr_devices do\n    arity = length(args)\n    owner = meta[@owner]\n\n    imported? =\n      Calls.imported(env.imports, {name, arity}, &(&1 == \"ExUnit.CaptureIO\")) != nil\n\n    if imported? and not MapSet.member?(locals, {owner, name, arity}) do\n      call = %{module: owner, name: name, arity: arity, device: device, line: meta[:line]}\n      %{acc | calls: [call | acc.calls]}\n    else\n      acc\n    end\n  end\n\n  defp collect(_, _, acc, _), do: acc\n\n  defp serial_modules(uses) do\n    uses\n    |> Enum.reverse()\n    |> Enum.group_by(&elem(&1, 0), fn {_, name, opts} -> {name, opts} end)\n    |> Enum.filter(fn {_id, mod_uses} -> serial_module?(mod_uses) end)\n    |> Enum.map(&elem(&1, 0))\n    |> MapSet.new()\n  end\n\n  defp serial_module?(uses) do\n    ex_unit_uses = for {\"ExUnit.Case\", opts} <- uses, do: opts\n\n    if ex_unit_uses != [] do\n      Enum.any?(ex_unit_uses, &ex_unit_case_serial?/1)\n    else\n      Enum.any?(uses, fn {name, opts} ->\n        case_template?(name) and literal_async_false?(opts)\n      end)\n    end\n  end\n\n  defp ex_unit_case_serial?(opts) when is_list(opts) do\n    if Keyword.keyword?(opts) do\n      case Keyword.fetch(opts, :async) do\n        :error -> true\n        {:ok, false} -> true\n        _ -> false\n      end\n    else\n      false\n    end\n  end\n\n  defp ex_unit_case_serial?(_), do: false\n\n  defp literal_async_false?(opts) when is_list(opts),\n    do: Keyword.keyword?(opts) and Keyword.fetch(opts, :async) == {:ok, false}\n\n  defp literal_async_false?(_), do: false\n\n  defp case_template?(name) when is_binary(name) do\n    name\n    |> String.split(\".\")\n    |> List.last()\n    |> String.ends_with?(\"Case\")\n  end\n\n  defp case_template?(_), do: false\nend\n",
+      "docs/checks.md": {
+        "patch": "--- a/docs/checks.md\n+++ b/docs/checks.md\n@@ -2,3 +2,3 @@\n \n-These 42 checks are explicitly enabled through `.credo.exs`; see\n+These 43 checks are explicitly enabled through `.credo.exs`; see\n [the example configuration](configuration.md). This catalog describes version 0.1.0.\n@@ -80,2 +80,3 @@\n | `KogenCredo.Check.Warning.TableLockInAsync` | A trigger or table change in an async database test keeps a lock on the table until the test's transaction ends, so other tests that write to it wait or deadlock. Give the test a schema or database of its own, or make the module serial with its reason. Statements built in variables or in helper modules are not followed, and a wrapper is trusted. | `low` | `[case_templates: [\"DataCase\", \"ConnCase\", \"LiveCase\", \"FeatureCase\"], isolated_tags: [], wrappers: [], probe_calls: []]` |\n+| `KogenCredo.Check.Warning.TestCapturesStderr` | Capturing `:stderr` or `:standard_error` with `ExUnit.CaptureIO` replaces the VM-wide `:standard_error` process and races with async tests. Reports `capture_io` and `with_io` (arity 2 or 3) on `:stderr` or `:standard_error` under `test/`, exempting serial test modules outside `test/support`. | `low` | `[]` |\n | `KogenCredo.Check.Warning.TestFsHygiene` | `@tag :tmp_dir` makes ExUnit create `tmp/<Module>/<test>` under the working directory, which is the project tree. Writes to project-relative paths or to `File.cwd!/0` pollute it as well, and a polluted tree breaks \"clean tree after tests\" gates. Build a unique directory under `System.tmp_dir!/0` and remove it in `on_exit/1`, or take the path from the test's setup. | `low` | `[included_paths: [\"test/\"], excluded_paths: [], allow_tmp_dir_paths: [], allow_write_paths: []]` |\n"
+      },
+      ".credo.example.exs": {
+        "patch": "--- a/.credo.example.exs\n+++ b/.credo.example.exs\n@@ -57,2 +57,3 @@\n           {KogenCredo.Check.Warning.TableLockInAsync, []},\n+          {KogenCredo.Check.Warning.TestCapturesStderr, []},\n           {KogenCredo.Check.Warning.TestFsHygiene, []},\n"
+      },
+      "docs/configuration.md": {
+        "patch": "--- a/docs/configuration.md\n+++ b/docs/configuration.md\n@@ -64,2 +64,3 @@\n           {KogenCredo.Check.Warning.TableLockInAsync, []},\n+          {KogenCredo.Check.Warning.TestCapturesStderr, []},\n           {KogenCredo.Check.Warning.TestFsHygiene, []},\n"
+      },
+      "CHANGELOG.md": {
+        "patch": "--- a/CHANGELOG.md\n+++ b/CHANGELOG.md\n@@ -4,2 +4,3 @@\n \n+- The new check `TestCapturesStderr` reports `ExUnit.CaptureIO` calls (`capture_io` and `with_io`, arity 2 or 3) on `:stderr` or `:standard_error` under `test/`, exempting serial test modules outside `test/support`.\n - The new check `UnlistedStartHelper` reports, in files under a `test/support` folder, a public function that starts a second Erlang VM (`:peer`, `:slave`, or `elixir`, `mix`, `erl` or `iex` through `System.cmd`, `Port.open` or `:erlang.open_port`), itself or through functions of its module, and is not named in `start_calls` (default `[]`).\n"
+      }
+    }
+  },
+  "wrong": [
+    {
+      "name": "exempts serial test modules inside test/support",
+      "scenario": "Support helpers capturing stderr are reported in all call forms regardless of use options",
+      "step": "Then credo-finds-stderr-capture-in-tests: the check reports these captures and no other:",
+      "files": {
+        "lib/kogen_credo/check/warning/test_captures_stderr.ex": {
+          "patch": "--- a/lib/kogen_credo/check/warning/test_captures_stderr.ex\n+++ b/lib/kogen_credo/check/warning/test_captures_stderr.ex\n@@ -56,5 +56,3 @@\n-    serial =\n-      if support?,\n-        do: MapSet.new(),\n-        else: serial_modules(uses)\n+    _ = support?\n+    serial = serial_modules(uses)\n"
+        }
+      }
+    },
+    {
+      "name": "ignores ExUnit.Case precedence over Case templates",
+      "scenario": "Serial test modules outside test support are exempt while async, dynamic, template and helper modules are reported",
+      "step": "Then credo-finds-stderr-capture-in-tests: the check reports these captures and no other:",
+      "files": {
+        "lib/kogen_credo/check/warning/test_captures_stderr.ex": {
+          "patch": "--- a/lib/kogen_credo/check/warning/test_captures_stderr.ex\n+++ b/lib/kogen_credo/check/warning/test_captures_stderr.ex\n@@ -191,11 +191,7 @@\n   defp serial_module?(uses) do\n-    ex_unit_uses = for {\"ExUnit.Case\", opts} <- uses, do: opts\n-\n-    if ex_unit_uses != [] do\n-      Enum.any?(ex_unit_uses, &ex_unit_case_serial?/1)\n-    else\n-      Enum.any?(uses, fn {name, opts} ->\n-        case_template?(name) and literal_async_false?(opts)\n-      end)\n-    end\n+    Enum.any?(uses, fn\n+      {\"ExUnit.Case\", opts} -> ex_unit_case_serial?(opts)\n+      {name, opts} -> case_template?(name) and literal_async_false?(opts)\n+    end)\n   end\n"
+        }
+      }
+    },
+    {
+      "name": "exempts nested helper modules inside serial test modules",
+      "scenario": "Serial test modules outside test support are exempt while async, dynamic, template and helper modules are reported",
+      "step": "Then credo-finds-stderr-capture-in-tests: the check reports these captures and no other:",
+      "files": {
+        "lib/kogen_credo/check/warning/test_captures_stderr.ex": {
+          "patch": "--- a/lib/kogen_credo/check/warning/test_captures_stderr.ex\n+++ b/lib/kogen_credo/check/warning/test_captures_stderr.ex\n@@ -82,6 +82,6 @@\n   defp mark({:defmodule, meta, [name, [do: body]]}, owner, state) do\n     {marked_name, named} = mark(name, owner, state)\n-    id = named.modules + 1\n+    id = owner || named.modules + 1\n     {marked_body, done} = mark_top_level(body, id, %{named | modules: id})\n \n     {{:defmodule, put_owner(meta, owner), [marked_name, [do: marked_body]]}, done}\n"
+        }
+      }
+    },
+    {
+      "name": "reports process-local :stdio capture",
+      "scenario": "Process-local captures, dynamic devices, quoted code, shadowed defs, macro imports and apply are not reported",
+      "step": "Then credo-finds-stderr-capture-in-tests: the check reports nothing",
+      "files": {
+        "lib/kogen_credo/check/warning/test_captures_stderr.ex": {
+          "patch": "--- a/lib/kogen_credo/check/warning/test_captures_stderr.ex\n+++ b/lib/kogen_credo/check/warning/test_captures_stderr.ex\n@@ -32,3 +32,3 @@\n   @capture_funs [:capture_io, :with_io]\n-  @stderr_devices [:stderr, :standard_error]\n+  @stderr_devices [:stderr, :standard_error, :stdio]\n   @owner :kogen_stderr_owner\n"
+        }
+      }
+    },
+    {
+      "name": "reads files outside test/",
+      "scenario": "Only files under a test folder are read and no atom is created for uncompiled modules",
+      "step": "Then credo-finds-stderr-capture-in-tests: the same source is reported or not by its file name:",
+      "files": {
+        "lib/kogen_credo/check/warning/test_captures_stderr.ex": {
+          "patch": "--- a/lib/kogen_credo/check/warning/test_captures_stderr.ex\n+++ b/lib/kogen_credo/check/warning/test_captures_stderr.ex\n@@ -39,5 +39,3 @@\n   def run(%SourceFile{filename: filename} = source_file, params) do\n-    if Paths.in_paths?(filename, [\"test/\"]),\n-      do: issues(source_file, params, Paths.in_paths?(filename, [\"test/support\"])),\n-      else: []\n+    issues(source_file, params, Paths.in_paths?(filename, [\"test/support\"]))\n   end\n"
+        }
+      }
+    },
+    {
+      "name": "omits the new check from docs/configuration.md",
+      "scenario": "The catalog, example configuration, configuration document and changelog list the check",
+      "step": "And credo-finds-stderr-capture-in-tests: \"docs/configuration.md\" contains the whole text of \".credo.example.exs\"",
+      "files": {
+        "docs/configuration.md": {
+          "patch": "--- a/docs/configuration.md\n+++ b/docs/configuration.md\n@@ -64,3 +64,2 @@\n           {KogenCredo.Check.Warning.TableLockInAsync, []},\n-          {KogenCredo.Check.Warning.TestCapturesStderr, []},\n           {KogenCredo.Check.Warning.TestFsHygiene, []},\n"
+        }
+      }
+    }
+  ]
+}

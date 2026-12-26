@@ -151,7 +151,7 @@ Feature: Assertions on self-written expectations are reported
 
   Scenario: The documentation lists the check
     Then credo-finds-self-written-expectations: the check has the category "warning" and non-empty documentation
-    And credo-finds-self-written-expectations: "docs/checks.md" contains "These 42 checks are explicitly enabled"
+    And credo-finds-self-written-expectations: "docs/checks.md" contains "These 43 checks are explicitly enabled"
     And credo-finds-self-written-expectations: the row of the check in "docs/checks.md" contains each of:
       | low |
       | []  |
