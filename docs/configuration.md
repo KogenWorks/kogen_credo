@@ -62,6 +62,7 @@ The editable source is `.credo.example.exs` at the package root. This page is ge
           {KogenCredo.Check.Warning.StringKeyAccess, []},
           {KogenCredo.Check.Warning.StubBody, []},
           {KogenCredo.Check.Warning.TableLockInAsync, []},
+          {KogenCredo.Check.Warning.TestCapturesStderr, []},
           {KogenCredo.Check.Warning.TestFsHygiene, []},
           {KogenCredo.Check.Warning.TestHasNoAssertions, []},
           {KogenCredo.Check.Warning.TestModuleShape, []},

@@ -379,7 +379,7 @@ Feature: Tests that start a VM or a program without a stated reason are reported
       | product code         |
       | dynamic              |
       | silence              |
-    And tests-that-start-programs: "docs/checks.md" contains "These 42 checks are explicitly enabled"
+    And tests-that-start-programs: "docs/checks.md" contains "These 43 checks are explicitly enabled"
     And tests-that-start-programs: "docs/checks.md" has a row of the check
     And tests-that-start-programs: ".credo.example.exs" contains "{KogenCredo.Check.Warning.TestStartsOsProcess,"
     And tests-that-start-programs: "docs/checks.md" or ".credo.example.exs" contains "start_calls:"
